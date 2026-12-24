@@ -1,0 +1,176 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
+
+## [Unreleased]
+
+### v0.0.9 進行中 (2026-12-02) — マスタ駆動Workflowの参照実装 (Issue #4)
+
+作業場: 非公開のローカル環境 (v0.0.8末にリポジトリ名を `ps-compose-toolkit` へ変更)
+
+### Added
+- **app.json `workflows` セクション (新規)**: Workflow/Step を Application 側で宣言的に定義
+- **`AppLoader.psm1` 契約拡張 (追加のみ)**
+  - `Get-MergedWorkflows`: 全 App の workflows を集約 (id 重複は後勝ち+警告。Get-MergedTables と同じパターン)
+  - `Sync-Workflows`: 起動時に app.json を唯一の正として `M_Workflow` / `M_WorkflowStep` へ全同期 (DELETE→INSERT。Phase 1 は差分保護なし。DB手動編集は次回起動時に上書きされる)
+- **`apps/sample/scripts/actions/` (新規)**: import.ps1 の処理を Verb-Noun Action に分割 (`Import-Customers` / `Transfer-Customers` / `Export-Customers`)。Action 間の受け渡しは WorkflowRunner の Context hashtable 経由
+- **`tests/check-workflow.ps1` (新規)**: GUIなしで app.json→マスタ同期→Workflow実行→T_Log記録→ガードを検証 (捨てaccdb使用、実DBに触れない)
+
+### Changed
+- **`Sync-Workflows` トランザクション化 (レビュー指摘)**: DELETE→INSERT 全体を1つのトランザクションに含め、途中失敗時は Rollback して既存マスタを復元。`Invoke-AccessNonQuery` に省略可能な `-Transaction` パラメータを追加 (契約の追加のみ)
+- **`Invoke-Workflow` の 0件扱いをエラー化 (レビュー指摘)**: 未定義Workflow と 有効Step 0件 を区別するメッセージで throw (旧: Warning で正常return → 呼び出し側が完了と誤認する恐れ)
+- **`tests/check-workflow.ps1` の隔離強化 (レビュー指摘)**: Export の出力先を DB マスタ側でテンポラリに差し替え (リポジトリ内 data/out/ を保護 + 「実行時は DB マスタの Parameters を使う」検証)。後片付けを finally へ移動し、ACE 接続プールのファイルロック対策 (ReleaseObjectPool + リトライ) を追加
+- **`framework/scripts/main.ps1`**: 起動シーケンスに `Sync-Workflows` を追加 (Initialize-Store + 接続確立の後)
+- **`main.handlers.ps1`**: ジョブ実行を `workflowId` 優先に変更 (workflowId があれば `Invoke-Workflow`、なければ従来どおり `script` 直接実行、どちらも無ければエラー)。ジョブ一覧構築時に実行手段が無い job は警告してスキップ
+- **`apps/sample/app.json`**: `jobs[]` に `workflowId` を追加 (UI実行は Workflow 経路に切り替わる。`script` は維持=優先順位の実証)
+- **`apps/sample/scripts/import.ps1`**: 互換用シムに変更 (同じ Action を順に呼ぶだけ。タスクスケジューラ等の単独実行経路を維持)
+- **`WorkflowRunner.psm1`**: Context を常時各ステップへ渡すように修正 (旧実装は空 hashtable だと渡らないため、Action 間受け渡しが効かなかった)
+
+### v0.0.8 進行中 (2026-11-24) — ETL基盤の積み増し
+
+作業場: 非公開のローカル環境 (旧 `W:\study\sandbox\powershell\ite`、2026-12-02 にリポジトリ名変更)
+
+### Added
+- **`framework/scripts/modules/FileIo.psm1` (新規)**
+  - `Get-FileRows` / `Save-FileRows`: CSV(UTF-8 BOM有無/Shift_JIS 自動判別)とExcel(xlsx, ACE生成)の取込・出力を1本化
+  - Import-Transfer-Export フローの Import / Export を担う
+- **`framework/scripts/modules/Logger.psm1` (新規, Phase 1 TODO消化)**
+  - `Write-AppLog`: DB接続があれば T_Log へ INSERT(ログ画面の select_log 表示がそのまま有効)、無ければ `logs/日付.log` へフォールバック
+- **`AccessDb.psm1` 契約拡張 (追加のみ、既存3関数は無変更)**
+  - `Initialize-Store`: accdb 自動生成(ADOX, プロバイダ 16.0→12.0 フォールバック) + 基本DDL(T_Log / M_Workflow / M_WorkflowStep) + app.json テーブルの CREATE / ADD COLUMN 同期(追加のみ)
+  - `Merge-Row`: キーで引き当て UPDATE / 無ければ INSERT (upsert 一本道)
+- `framework/sql/select_workflow_steps.sql` 追加 (WorkflowRunner のフォールバックSQLをファイル化)
+- `tests/` 新設: `check-access.ps1` / `check-fileio.ps1` / `check-logger.ps1` (各セルフチェック、実DBに触れない)
+
+### Fixed
+- **SQL識別子を `[ ]` で括る**: Jet 予約語(Level / Parameters 等)を素の識別子にするとステートメントごと拒否されていた — select_log / select_active_steps / select_workflow_steps / WorkflowRunner フォールバックSQL
+- **`SqlLoader.psm1`**: `--` コメント行を除去(ACE OleDb はコメントを含むSQLを拒否)
+- **型付きパラメータ**(`Add-ParametersToCommand`): 無型パラメータは ACE が DATETIME / YESNO 列で「データ型が一致しません」を投げるため、値型から OleDbType を推論
+- テーブル定義が既定PK(AUTOINCREMENT/PRIMARY KEY)を持つ場合に汎用 `Id` を二重付与しない
+
+### Changed
+- 作業場を `powershell/ite/` に移設(gitリポジトリ化)
+- 製品名は宣言的に運用: 窓タイトル = main.json の `form.title` (改名 = JSON 1行、コード名は不変)
+- メイン画面: ジョブ選択コンボ+実行ボタン(OnFormLoaded/OnRunJob)、タイトル「業務メニュー」
+- `main.ps1` に `-AppsDir` パラメータ追加(Launcher.cs が渡していたのに main.ps1 側で未定義だった潜在バグ fix)
+- `WpfBuilder.psm1`: grid レイアウトにも起動時フック `OnFormLoaded` を追加(settings/log レイアウトと同じパターン)
+- GUI自動検証: UIAutomation で窓を操作する `tests/check-gui.ps1` と全ps1構文チェック `tests/check-parse.ps1`
+
+## [0.0.7] - 2026-06-24
+
+### Changed (Restructure / Major)
+- **バージョンを実態に合わせて 1.0.6 → 0.0.7 に再採番**
+  - 0.0.x = 初期構築・実験フェーズ
+  - 1.0.0 は API 安定宣言時に予約
+  - VISION.md にバージョニング方針を明文化
+- **フォルダ構造を Framework + Apps の 2 層に再編成**
+  - `src/` → `framework/launcher/src/`
+  - `scripts/` → `framework/scripts/`
+  - `scripts/lib/` → `framework/scripts/modules/` (PowerShell Module の慣例に整合)
+  - `forms/` → `framework/forms/`
+  - `sql/` → `framework/sql/`
+  - `config/` → `framework/config/`
+  - `apps/` ディレクトリを新設（v0.1.0 以降で sample_app 等を配置）
+- ドキュメント整理
+  - `VISION.md` を新設（設計思想・判断ログ・フェーズ定義・ループ警戒事項）
+  - `README.md` のバージョン表記を `MyApp_X.Y.Z` 汎用形式に変更
+
+### Added
+- **`framework/scripts/modules/WorkflowRunner.psm1`**
+  - マスタ駆動ワークフロー実行エンジン
+  - `M_WorkflowStep`（または論理クエリ）から有効ステップを取得
+  - PowerShell 関数を Action として動的呼出
+  - VBA 時代の「論理テーブル + FROM-TO + 動的実行」構想を PowerShell で実現
+  - これは DSL/Engine ではなく、ただのマスタ駆動ループ
+- `framework/sql/select_active_steps.sql`（Access SQL 版サンプル）
+- `VISION.md`（設計思想・アーキテクチャ・ループ警戒事項・議論サマリ）
+- `migrate-to-0.0.7.ps1`（旧構造からの一度限りの移行スクリプト）
+- `main.ps1` に `-BaseDir` パラメータ追加（Launcher.exe / dev.cmd から渡される）
+
+### Paths Updated
+- `Launcher.cs`: main.ps1 のパスを `framework/scripts/main.ps1` に変更
+- `dev.cmd`: 全パスを `framework/` 配下に変更、`-BaseDir` 引数追加
+- `main.ps1`: `lib/` → `modules/`、`-BaseDir` 受け取り対応
+- `MyApp.csproj`:
+  - `<AppVersion>` を `0.0.7` に更新
+  - `<Compile Include>` を `framework\launcher\src\Launcher.cs`
+  - `<DistContent Include>` を `framework\**\*.*` と `apps\**\*.*`
+
+### Notes (v0.0.7 適用手順)
+旧構造から移行する場合は、必ず以下の順序で:
+
+1. パッチ zip を上書き展開
+2. `migrate-to-0.0.7.ps1` を実行（既存ファイルを `framework/` 配下へ移動）
+3. `apply.ps1` を実行（孤児ファイル隔離）
+4. `pack.cmd` を実行（Launcher.exe を新パスでビルド）
+5. `dev.cmd` で動作確認
+
+## [1.0.6] - 2026-06-23
+### Added
+- 新式フォルダ選択ダイアログ (`FolderPicker.psm1`)
+  - IFileDialog + FOS_PICKFOLDERS
+  - Add-Type で C# COM Interop を動的コンパイル
+- `Show-FolderPickerDialog` 関数
+
+### Changed
+- `WpfBuilder.psm1` の `New-WpfFolderPickerControl` を新式に切り替え
+
+## [1.0.5] - 2026-06-23
+### Added
+- 新レイアウト `wpf:settings` (VSCode 風カード型設定画面)
+  - title / description / value を縦に並べる
+  - `ScrollViewer` で項目可変対応
+  - `sectionHeader` でセクション見出し
+- `CheckBox` の `label` プロパティ対応
+
+### Changed
+- `forms/settings.json` を `wpf:settings` レイアウトに変更
+
+## [1.0.4] - 2026-06-23
+### Fixed
+- pack.cmd 実行時の CS0012 エラー (`System.Xaml` 参照不足)
+- CS1691 警告 (`NoWarn` の値が csc に伝播していた)
+
+### Changed
+- `MyApp.csproj` に `System.Xaml` 参照を追加
+- `<NoWarn>` を `<MSBuildWarningsAsMessages>` に変更
+
+### Removed
+- `PATCH_README.md` 方式を廃止し、本 CHANGELOG に統合
+
+## [1.0.3] - 2026-06-23
+### Fixed
+- `apply.ps1` が `MANIFEST.json` を orphan として隔離するバグ
+- `managedScope.rootFiles` に `*.bat`, `*.md`, `*.ps1` が含まれていなかった
+
+### Added
+- `apply.ps1` に自己保護機構
+
+## [1.0.2] - 2026-06-23
+### Fixed
+- `apply.ps1` のインライン `if` 構文エラー
+- `$()` (部分式) で `if` 文の値を取得する形に修正
+
+## [1.0.1] - 2026-06-23
+### Added
+- マニフェスト駆動ワークスペース管理機構
+- `apply.ps1` (孤児ファイル隔離)
+
+## [1.0.0] - 2026-06-22
+### Added
+- WPF 版初期実装 (オブジェクトツリー方式)
+- JSON 駆動 UI ビルダー (`WpfBuilder.psm1`)
+- 3 画面構成 (メイン / 設定 / ログ)
+- MSBuild ビルド構成
+- 配布構成 (`dist/MyApp_X.Y.Z/` + `dist/MyApp_X.Y.Z.zip`)
+
+### Changed
+- `Launcher.cs` を薄い Process.Start ラッパー (約 30 行) に縮小
+- 本体ロジックは全て PowerShell + JSON + SQL に集約
+
+### Removed
+- WinForms 版資産
+- 旧ビルドスクリプト
+- in-process PowerShell ホスト機構

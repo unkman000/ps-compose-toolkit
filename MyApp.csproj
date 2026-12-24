@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>MyApp</RootNamespace>
+    <AssemblyName>Launcher</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+
+    <AppName>MyApp</AppName>
+    <AppVersion>0.0.8</AppVersion>
+    <DistDir>$(MSBuildProjectDirectory)\dist\$(AppName)_$(AppVersion)</DistDir>
+
+    <MSBuildWarningsAsMessages>MSB3644</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <IntermediateOutputPath>obj\Release\</IntermediateOutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="framework\launcher\src\Launcher.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <DistContent Include="framework\**\*.*" Exclude="framework\launcher\src\**\*.*;framework\launcher\bin\**\*.*" />
+    <DistContent Include="apps\**\*.*" />
+    <DistContent Include="data\README.txt" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
+  <Target Name="StageDistribution" AfterTargets="Build">
+    <RemoveDir Directories="$(DistDir)" Condition="Exists('$(DistDir)')" />
+    <MakeDir Directories="$(DistDir)" />
+    <Copy SourceFiles="$(OutputPath)Launcher.exe"
+          DestinationFiles="$(DistDir)\Launcher.exe" />
+    <Copy SourceFiles="@(DistContent)"
+          DestinationFiles="@(DistContent->'$(DistDir)\%(RelativeDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="Pack" DependsOnTargets="Build">
+    <PropertyGroup>
+      <ZipPath>$(MSBuildProjectDirectory)\dist\$(AppName)_$(AppVersion).zip</ZipPath>
+    </PropertyGroup>
+    <Delete Files="$(ZipPath)" Condition="Exists('$(ZipPath)')" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;Compress-Archive -Path '$(DistDir)\*' -DestinationPath '$(ZipPath)' -Force&quot;" />
+  </Target>
+
+</Project>

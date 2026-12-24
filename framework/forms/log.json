@@ -1,0 +1,22 @@
+{
+  "form": {
+    "title": "ログ",
+    "width": 900, "height": 600,
+    "layout": "wpf:template:log",
+    "handlersScript": "log.handlers.ps1"
+  },
+  "log": {
+    "source": { "type": "sql", "sqlName": "select_log" },
+    "toolbar": { "filterTextBox": true, "levelCombo": ["ALL","DEBUG","INFO","WARN","ERROR"], "refreshButton": true, "exportButton": true },
+    "grid": {
+      "readOnly": true,
+      "alternatingRowColor": "#F0F8FF",
+      "columns": [
+        { "name": "Timestamp", "header": "日時", "width": 150, "format": "yyyy-MM-dd HH:mm:ss" },
+        { "name": "Level",     "header": "種別", "width": 70 },
+        { "name": "Source",    "header": "発生元", "width": 120 },
+        { "name": "Message",   "header": "メッセージ", "width": "*" }
+      ]
+    }
+  }
+}

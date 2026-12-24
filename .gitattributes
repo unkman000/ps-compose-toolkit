@@ -1,0 +1,13 @@
+* text=auto eol=crlf
+
+*.ps1 binary
+*.psm1 binary
+
+*.bat text eol=crlf working-tree-encoding=UTF-8
+*.cmd text eol=crlf working-tree-encoding=UTF-8
+*.cs  text eol=crlf working-tree-encoding=UTF-8
+*.csproj text eol=crlf working-tree-encoding=UTF-8
+*.xml text eol=crlf working-tree-encoding=UTF-8
+*.json text eol=crlf working-tree-encoding=UTF-8
+
+*.md text eol=lf

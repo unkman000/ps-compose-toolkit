@@ -1,0 +1,43 @@
+{
+  "name": "sample",
+  "title": "サンプル業務",
+  "tables": {
+    "customers": {
+      "label": "顧客",
+      "fields": [
+        { "name": "Name",   "label": "氏名",   "type": "text",   "required": true },
+        { "name": "Amount", "label": "金額",   "type": "number" },
+        { "name": "Since",  "label": "登録日", "type": "date" },
+        { "name": "Active", "label": "有効",   "type": "bool" },
+        { "name": "PrefId", "label": "都道府県", "type": "lookup", "table": "prefs" }
+      ]
+    },
+    "prefs": {
+      "label": "都道府県",
+      "fields": [
+        { "name": "Name", "label": "県名", "type": "text", "required": true }
+      ]
+    }
+  },
+  "workflows": [
+    {
+      "id": "import-customers",
+      "name": "顧客CSV取込 (Import→Transfer→Export)",
+      "steps": [
+        { "order": 1, "action": "Import-Customers",   "params": { "InputPath": "data\\in\\customers.csv" } },
+        { "order": 2, "action": "Transfer-Customers" },
+        { "order": 3, "action": "Export-Customers",   "params": { "OutputPath": "data\\out\\customers_result.csv" } }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "name": "import-customers",
+      "title": "顧客CSV取込",
+      "workflowId": "import-customers",
+      "script": "scripts\\import.ps1",
+      "input": "data\\in\\customers.csv",
+      "output": "data\\out\\customers_result.csv"
+    }
+  ]
+}

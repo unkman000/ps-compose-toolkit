@@ -1,0 +1,8 @@
+{
+  "DbPath": "",
+  "OutputDir": "",
+  "UserName": "",
+  "LogLevel": "INFO",
+  "AutoBackup": true,
+  "RetryCount": 3
+}

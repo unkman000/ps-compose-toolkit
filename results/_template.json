@@ -1,0 +1,42 @@
+{
+  "task_id": "<ID>",
+  "title": "<title>",
+  "branch": "<branch>",
+  "pr": "<PR URL or number>",
+  "review_head": "<sha>",
+  "participants": [
+    {
+      "model": "<model>",
+      "role": "implementer",
+      "started_at": "<ISO8601>",
+      "ended_at": "<ISO8601>",
+      "wait_ms": 0,
+      "inference_ms": 0,
+      "retries": 0,
+      "fallback": "none"
+    },
+    {
+      "model": "<model>",
+      "role": "reviewer",
+      "started_at": "<ISO8601>",
+      "ended_at": "<ISO8601>",
+      "wait_ms": 0,
+      "inference_ms": 0,
+      "retries": 0,
+      "fallback": "none"
+    }
+  ],
+  "tests": {
+    "command": "<TEST_COMMAND>",
+    "result": "<pass|fail|not_run>",
+    "details": "<...>"
+  },
+  "review": {
+    "issues": 0,
+    "blocking": 0,
+    "fixes": 0,
+    "verdict": "<approve|request_changes|...>"
+  },
+  "final_verdict": "<merged|...>",
+  "notes": "<...>"
+}

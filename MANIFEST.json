@@ -1,0 +1,178 @@
+{
+  "version": "0.0.7",
+  "generatedAt": "2026-06-24T11:04:23Z",
+  "managedScope": {
+    "directories": [
+      "framework",
+      "apps"
+    ],
+    "rootFiles": [
+      "*.cmd",
+      "*.bat",
+      "*.csproj",
+      "*.md",
+      "*.ps1",
+      "MANIFEST.json",
+      ".gitignore",
+      ".gitattributes"
+    ]
+  },
+  "preservedPaths": [
+    "data/*.accdb",
+    "data/*.mdb",
+    "bin/",
+    "obj/",
+    "dist/",
+    ".backup/",
+    ".git/",
+    "*.log",
+    "Launcher.exe"
+  ],
+  "files": [
+    {
+      "path": ".gitattributes",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": ".gitignore",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "MANIFEST.json",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "MyApp.csproj",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "README.md",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "VISION.md",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "apply.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "clean.cmd",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "data/README.txt",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "dev.cmd",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/config/app.config.json",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/log.handlers.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/log.json",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/main.handlers.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/main.json",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/settings.handlers.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/forms/settings.json",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/launcher/src/Launcher.cs",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/main.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/modules/AccessDb.psm1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/modules/FolderPicker.psm1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/modules/SqlLoader.psm1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/modules/WorkflowRunner.psm1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/scripts/modules/WpfBuilder.psm1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/sql/select_active_steps.sql",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "framework/sql/select_log.sql",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "migrate-to-0.0.7.ps1",
+      "size": 0,
+      "sha256": "skipped"
+    },
+    {
+      "path": "pack.cmd",
+      "size": 0,
+      "sha256": "skipped"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+# ツール構築ガイド(sample App の構築・実行)
+
+このガイドは、既存の Platform 部品群(framework/)と sample Application(`apps/sample/`)を使ってツールを構築・実行するまでの手順です。**fresh clone したリポジトリから、この手順書に書かれた前提と手順だけで完結する**ことを目標にしています。
+
+手順に書かれていない操作が必要になった・書かれた手順では同じ結果にならない場合は、その箇所を Issue #12 に記録してください(手順書の改善につなげます)。
+
+## 1. 前提環境
+
+| 項目 | 要件 | 確認コマンド |
+|---|---|---|
+| OS | Windows 10 / 11 | — |
+| PowerShell | 5.1(Windows 標準。`dev.cmd` は `powershell.exe -STA` を使用) | `powershell.exe -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"` |
+| Access Database Engine | **ACE OleDb プロバイダ(16.0、なければ 12.0)**。accdb への OleDb 接続に必要 | レジストリ `HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\ACCMD\InstallRoot` 等の有無、または後述の起動時エラーで判別 |
+| .NET | WPF(Windows 標準に含まれる。追加インストール不要) | — |
+
+ACE が未導入の場合は Microsoft の「Microsoft Access Database Engine 2016 Redistributable」(OS のビット数に合わせて)を導入してください。
+
+## 2. リポジトリの取得
+
+```bat
+git clone https://github.com/unkman000/ps-compose-toolkit.git
+cd ps-compose-toolkit
+```
+
+## 3. 起動(sample App の実行)
+
+```bat
+dev.cmd
+```
+
+- `dev.cmd` は `framework/scripts/main.ps1` を STA モードで起動します(引数は dev.cmd 内に定義済み)
+- **accdb は手動作成不要**: 起動時に `Initialize-Store` が `data\data.accdb` を自動生成し、`apps/*/app.json` のテーブル定義をマージしてスキーマ同期します
+- `apps/<名前>/` を置くだけでメニューに載ります(AppLoader が動的読込)
+
+**期待される結果**: メイン画面(WPF)が開き、メニューに「サンプル業務」が表示される。テーブル一覧に「顧客」「都道府県」が現れる。
+
+**失敗時に確認する箇所**:
+
+- `main_ps.log`(リポジトリルート)の最終行 — 起動時の例外
+- 「プロバイダが見つからない」系エラー → ACE 未導入(上表を参照)
+- 画面が出ない → `ExecutionPolicy` によるブロック(`-ExecutionPolicy Bypass` は dev.cmd 内で指定済み。自前で起動する場合も指定すること)
+
+## 4. ジョブの実行(取込→加工→出力)
+
+sample の workflow `import-customers` は Import→Transfer→Export の 3 ステップです。
+
+1. 入力 CSV はリポジトリに含まれています: `data\in\customers.csv`(内容: `Name,Amount` の 4 行 = 正常 2 行 + 不正 2 行[名前空欄・数値不正])。**そのまま使用します**(上書き・再作成は不要)
+2. メイン画面でジョブ「顧客CSV取込 (Import→Transfer→Export)」を選択し、実行
+3. **期待される結果**: `data\out\customers_result.csv` が出力される。ログ画面(T_Log)に Import/Transfer/Export 各ステップの記録が残り、ワークフロー結果は **`imported ok=2 skip=2`**(正常 2 行取込、不正 2 行スキップ)になります。この期待値は `tests/check-workflow.ps1` が検証しています
+
+**失敗時に確認する箇所**:
+
+- `logs\` または T_Log 画面 — Action ごとのログ(Write-AppLog)
+- CSV のヘッダ名が `app.json` の fields 定義と一致しているか
+
+## 5. テスト(Platform のセルフチェック)
+
+```bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-access.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-apps.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-fileio.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui-data.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-logger.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-parse.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
+```
+
+- `tests/check-*.ps1` は上記 8 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
+- テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
+- 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
+
+## 6. パッケージングと配布
+
+```bat
+pack.cmd
+```
+
+- **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.0.8 で実績あり)
+- **注意: 配布物の展開・起動は未検証です。** ZIP に起動用スクリプトが含まれるか、展開先で起動できるかは確認できておらず、これらはロードマップ Phase R2 の検証対象です。本ガイドでは起動方法を断定しないでください(展開・起動の結果が出たら本節と Issue #12 に記録します)
+
+## 7. このガイドの検証状況
+
+- この手順書は **fresh clone からの独立実行検証が未実施**です(検証は Phase R1 の完了条件。検証者が実行した結果・不一致・補足箇所は Issue #12 に記録されます)
+- 現時点で「実装あり・サンプル動作確認済み」なのは、開発環境での起動・ジョブ実行実績(PR #4/#6)に基づきます

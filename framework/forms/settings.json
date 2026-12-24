@@ -1,0 +1,77 @@
+{
+  "form": {
+    "title": "設定",
+    "width": 700, "height": 600,
+    "background": "#FAFAFA",
+    "layout": "wpf:settings",
+    "handlersScript": "settings.handlers.ps1"
+  },
+  "settings": {
+    "margin": "24",
+    "cardSpacing": 12,
+    "cardPadding": "16,12,16,12",
+    "cardBorderColor": "#E0E0E0",
+    "cardBackColor": "White"
+  },
+  "controls": [
+    { "kind": "sectionHeader", "text": "データベース" },
+    {
+      "kind": "setting", "name": "dbPath",
+      "title": "DBファイル",
+      "description": "接続先の Access データベース (.accdb / .mdb)。",
+      "input": {
+        "type": "FilePicker", "bind": "DbPath",
+        "filter": "Access DB|*.accdb;*.mdb|All|*.*"
+      }
+    },
+    {
+      "kind": "setting", "name": "outputDir",
+      "title": "出力フォルダ",
+      "description": "処理結果のファイルを書き出す先。",
+      "input": { "type": "FolderPicker", "bind": "OutputDir" }
+    },
+
+    { "kind": "sectionHeader", "text": "実行" },
+    {
+      "kind": "setting", "name": "userName",
+      "title": "ユーザー名",
+      "description": "ログや出力ファイルに記録される実行者の名前。",
+      "input": { "type": "TextBox", "bind": "UserName", "maxLength": 50 }
+    },
+    {
+      "kind": "setting", "name": "logLevel",
+      "title": "ログレベル",
+      "description": "出力するログの詳細度。本番運用は INFO 推奨。DEBUG は開発時のみ。",
+      "input": {
+        "type": "ComboBox", "bind": "LogLevel",
+        "items": ["DEBUG", "INFO", "WARN", "ERROR"],
+        "default": "INFO"
+      }
+    },
+    {
+      "kind": "setting", "name": "retryCount",
+      "title": "リトライ回数",
+      "description": "DB 接続や外部呼び出しが失敗した時の再試行回数 (0〜10)。",
+      "input": {
+        "type": "NumericUpDown", "bind": "RetryCount",
+        "min": 0, "max": 10, "default": 3
+      }
+    },
+
+    { "kind": "sectionHeader", "text": "保護" },
+    {
+      "kind": "setting", "name": "autoBackup",
+      "title": "自動バックアップ",
+      "description": "処理開始前に DB を自動でコピーしてバックアップを取ります。",
+      "input": { "type": "CheckBox", "bind": "AutoBackup", "default": true, "label": "実行時に DB を自動バックアップする" }
+    },
+
+    {
+      "kind": "buttons",
+      "items": [
+        { "name": "btnSave",   "text": "保存",       "onClick": "OnSaveSettings" },
+        { "name": "btnCancel", "text": "キャンセル", "onClick": "OnCancelSettings" }
+      ]
+    }
+  ]
+}

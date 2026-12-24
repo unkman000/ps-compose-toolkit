@@ -1,0 +1,78 @@
+name: 変更の提案・報告
+description: 機能追加・修正・テスト/配布/設計の変更を、作業前にまとめる
+title: "[変更]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        作業前に [AGENTS.md](./AGENTS.md) の変更/更新ルールを確認してください。ドキュメントと CHANGELOG は同じ作業で更新します。
+  - type: textarea
+    id: participant
+    attributes:
+      label: 参加者情報（エージェント/外部が書く場合）
+      description: 任意。AIのコメントやPRと同じ書式で。
+      placeholder: |
+        参加者名／エージェント名:
+        区分:
+        使用モデル:
+        実行環境／ツール:
+        立場・役割:
+  - type: dropdown
+    id: change-type
+    attributes:
+      label: 変更の種類
+      options:
+        - 機能の追加・変更
+        - バグ修正
+        - テスト
+        - 配布・パッケージ・版数
+        - 設計・開発順序
+        - 構築手順
+    validations:
+      required: true
+  - type: textarea
+    id: purpose
+    attributes:
+      label: 目的・背景
+      description: 何を解決したいか。現在の挙動がわかれば。
+      placeholder: |
+        例: ジョブ実行時に workflowId がある場合、script 経路が優先されてしまう
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 変更範囲・影響範囲
+      description: 触る予定のファイル/モジュール/App、影響する利用側
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      description: どうなれば完了か。1〜3行で。
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: テスト・確認方法
+      description: 追加/更新する tests/check-*.ps1、実行コマンド、期待結果
+  - type: checkboxes
+    id: docs
+    attributes:
+      label: ドキュメント更新（AGENTS.md の表に沿って）
+      options:
+        - label: README を更新する（使い方・構成・バージョン記述）
+          required: false
+        - label: CHANGELOG.md の [Unreleased] に追記する
+          required: false
+        - label: VISION / docs/development-roadmap.md を更新する（設計・順序の変更時）
+          required: false
+        - label: docs/tool-construction-guide.md を更新する（手順の変更時）
+          required: false
+        - label: ドキュメント更新なし（理由を補足に書く）
+          required: false
+  - type: textarea
+    id: note
+    attributes:
+      label: 補足・前提
+      description: 未コミット作業との関係、環境、留意点

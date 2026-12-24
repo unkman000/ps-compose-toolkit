@@ -1,0 +1,24 @@
+{
+  "form": {
+    "title": "業務メニュー (WPF)",
+    "width": 500, "height": 320,
+    "background": "#F5F5F5",
+    "layout": "wpf:grid",
+    "handlersScript": "main.handlers.ps1"
+  },
+  "grid": {
+    "rows":    ["Auto", "Auto", "Auto", "Auto", "*", "Auto"],
+    "columns": ["*", "*", "*"],
+    "margin":  "20"
+  },
+  "controls": [
+    { "type": "Label", "name": "lblTitle", "text": "業務メニュー", "row": 0, "column": 0, "columnSpan": 3, "fontSize": 18, "fontWeight": "Bold", "margin": "0,0,0,12" },
+    { "type": "Label", "name": "lblStatus", "text": "待機中", "row": 1, "column": 0, "columnSpan": 3, "foreground": "#444444", "margin": "0,0,0,8" },
+    { "type": "ComboBox", "name": "cboJobs", "row": 2, "column": 0, "columnSpan": 3, "height": 30, "verticalContentAlignment": "Center", "margin": "0,0,0,8" },
+    { "type": "ComboBox", "name": "cboTables", "row": 3, "column": 0, "columnSpan": 2, "height": 30, "verticalContentAlignment": "Center", "margin": "0,0,8,0" },
+    { "type": "Button", "name": "btnOpenData", "text": "開く", "row": 3, "column": 2, "height": 30, "margin": "0,0,0,8", "onClick": "OnOpenData" },
+    { "type": "Button", "name": "btnRun",      "text": "実行", "row": 5, "column": 0, "height": 40, "margin": "0,0,5,0", "background": "#0078D4", "foreground": "White", "fontWeight": "Bold", "onClick": "OnRunJob" },
+    { "type": "Button", "name": "btnSettings", "text": "設定", "row": 5, "column": 1, "height": 40, "margin": "5,0,5,0", "onClick": "OnOpenSettings" },
+    { "type": "Button", "name": "btnLog",      "text": "ログ", "row": 5, "column": 2, "height": 40, "margin": "5,0,0,0", "onClick": "OnOpenLog" }
+  ]
+}
