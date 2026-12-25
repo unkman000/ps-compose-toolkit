@@ -21,7 +21,13 @@ jobs:
     steps:
       - name: Trigger CodeRabbit review
         env:
-          GH_TOKEN: ${{ github.token }}
+          # CodeRabbit は bot アカウント(github-actions[bot])からの
+          # @coderabbitai review コマンドを無視する(実検証済み)。
+          # オーナーアカウントで投稿するため、リポジトリシークレット
+          # CODERABBIT_TRIGGER_TOKEN にオーナーの PAT を設定すること。
+          # 未設定の場合は GITHUB_TOKEN にフォールバックするが、
+          # その場合 CodeRabbit はレビューを実行しない。
+          GH_TOKEN: ${{ secrets.CODERABBIT_TRIGGER_TOKEN || github.token }}
         run: |
           gh pr comment "${{ github.event.pull_request.number }}" \
             --repo "${{ github.repository }}" \
