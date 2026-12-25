@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   trigger-review:
-    if: github.event.pull_request.draft == false
+    # fork PR はシークレット(PAT)が使えずトリガー投稿が不可のため対象外
+    # (CodeRabbit レビュー指摘への対応)。fork PR は手動で @coderabbitai review を投稿すること。
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Trigger CodeRabbit review
