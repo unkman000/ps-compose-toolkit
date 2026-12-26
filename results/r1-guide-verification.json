@@ -1,0 +1,50 @@
+{
+  "task_id": "R1-verification",
+  "title": "Phase R1 完了条件検証: fresh clone から tool-construction-guide.md の手順どおりに構築・実行",
+  "branch": "fix/r1-verification-findings",
+  "pr": "本PR(記録と修正を同一PRに含む)",
+  "verified_at": "2026-12-25T23:00+09:00 (JST)",
+  "verifier": {
+    "name": "Hermes Agent",
+    "model": "z-ai/glm-5.3-flash",
+    "note": "ガイド原稿を作成したセッションとは別セッション。ロードマップ完了条件の「検証者は別エージェントで可」に対し、ユーザーが「①実装側エージェントが実施」を指定。UI 操作は UI Automation による自動操作"
+  },
+  "environment": {
+    "os": "Windows 11 (build 26300)",
+    "powershell": "5.1.26100.10248",
+    "ace": "Microsoft.ACE.OLEDB 16.0 / 12.0 ともに HKCR に存在(ClickToRun\\ACCMD\\InstallRoot キーは無し)",
+    "clone_head": "0adc905 (main)"
+  },
+  "procedure_results": [
+    { "step": "§2 fresh clone", "result": "pass" },
+    { "step": "§3 dev.cmd 起動", "result": "pass", "details": "data/data.accdb 自動生成+スキーマ同期、ウィンドウ「業務メニュー (WPF)」、main_ps.log 作成。accdb 手動作成不要の記載どおり" },
+    { "step": "§3 期待結果", "result": "pass_after_fix", "details": "テーブル一覧 顧客/都道府県 を確認。文言「メニューにサンプル業務」は実UIと不一致のためガイド修正(F2)" },
+    { "step": "§4 ジョブ実行", "result": "pass_after_fix", "details": "サンプルCSVが公開リポジトリに無く初動が止まる(F1)→ガイドに作成手順を追記。UIAでジョブ「顧客CSV取込」選択→実行→ステータス「完了 (imported ok=2 skip=2 ...)」表示、data/out/customers_result.csv 内容一致(OK 2行+SKIP 2行理由付き)、T_Log に Import/Transfer/Export 3ステップ記録、再実行で二重登録なし" },
+    { "step": "§5 テスト8種", "result": "pass_after_fix", "details": "素の fresh clone では (a) check-workflow が CSV不在で失敗(F1と同根) (b) check-gui系が「アプリ起動中」前提なのに未記載(F7) (c) check-gui-data は別ウィンドウ前提で現行実装(メインウィンドウサブツリー)と不一致(F8)。ガイド追記+F8のテスト修正後、8種全 PASS" }
+  ],
+  "findings": [
+    { "id": "F1", "severity": "blocker_for_fresh_clone", "issue": "ガイド§4が「入力CSVはリポジトリに含まれている」と記載するが、公開リポジトリには data/in/customers.csv が存在しない(data/README.txt は含めない方針を記載)。テスト check-workflow.ps1 も CSV 前提で素の fresh clone では失敗", "disposition": "本PRでガイド§4に作成手順(5行の内容明記)を追加" },
+    { "id": "F2", "severity": "minor", "issue": "ガイド§3「メニューに『サンプル業務』が表示される」は実UIと不一致(画面は「業務メニュー (WPF)」+ジョブComboBox「顧客CSV取込」。サンプル業務は app.json の title で非表示)", "disposition": "本PRでガイド§3を修正" },
+    { "id": "F3", "severity": "minor", "issue": "ガイド§1のACE確認コマンド(ClickToRun InstallRoot)は本環境で False だがプロバイダは稼働。判定方法として不安定", "disposition": "本PRで HKLM\\SOFTWARE\\Classes\\Microsoft.ACE.OLEDB.16.0 確認に変更" },
+    { "id": "F4", "severity": "minor", "issue": "ジョブ名は「顧客CSV取込」(ガイドの「(Import→Transfer→Export)」装飾は無い)", "disposition": "本PRでガイド§4を修正" },
+    { "id": "F5", "severity": "minor", "issue": "data/README.txt の T_Log CREATE TABLE(LogId AUTOINCREMENT)は実装(AccessDb.psm1: Timestamp/Level/Source/Message)と不一致。LogId 列は存在しない", "disposition": "本PRで README.txt を修正" },
+    { "id": "F6", "severity": "cosmetic", "issue": "ジョブ実行後のステータス表示でファイル名の '_' が表示されない(customersresult.csv に見える)。WPF のアクセラレータキー解釈による表示のみの問題。実ファイル名は customers_result.csv で正しい", "disposition": "本PRでは対応しない(表示のみ)。ギャップ対応候補として記録(エスケープ対応するなら framework 側の1箇所修正)" },
+    { "id": "F7", "severity": "minor", "issue": "check-gui.ps1 / check-gui-data.ps1 は稼働中アプリが前提だが、ガイド§5に前提が未記載(アプリ未起動のまま実行すると両テストが失敗)", "disposition": "本PRでガイド§5に前提を明記" },
+    { "id": "F8", "severity": "major", "issue": "check-gui-data.ps1 がデータウィンドウを UIA ルート直下のトップレベルとして検索するが、現行実装ではデータウィンドウはメインウィンドウのサブツリー配下に現れる。検索方法を修正(名前+ControlType.Window、main から Descendants)", "disposition": "本PRでテストを修正。修正後全8テストが fresh clone で PASS" },
+    { "id": "F9", "severity": "minor", "source": "CodeRabbit レビュー", "issue": "接続は既定で ACE 16.0 を使用する(AccessDb.psm1 の New-AccessConnection、12.0 フォールバックなし)ため、12.0 のみの環境では起動時の確認を通過しても接続に失敗する。ガイドは 16.0 を必須と記載すべき", "disposition": "本PRでガイド§1を修正(16.0 必須と明記)。コード側の 12.0 フォールバックはギャップ対応候補として記録" },
+    { "id": "F10", "severity": "minor", "source": "CodeRabbit/Codex レビュー", "issue": "fresh clone には data\\in フォルダが存在しない(git は空ディレクトリを追跡しない)。CSV 保存前に作成手順が必要", "disposition": "本PRでガイド§4に mkdir 手順を追加" },
+    { "id": "F11", "severity": "minor", "source": "CodeRabbit レビュー", "issue": "check-gui-data.ps1 はテーブルを選択しないため、メイン画面で「都道府県」が選択されたまま実行すると失敗する", "disposition": "本PRでガイド§5に「顧客」選択の前提を明記" },
+    { "id": "F12", "severity": "minor", "source": "Codex レビュー", "issue": "検証実施済みの時点で、ガイド§7の「独立実行検証が未実施」記載が陳腐化する", "disposition": "本PRでガイド§7を更新(検証実施済み+results 参照に変更)" }
+  ],
+  "tests": {
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\\<name>.ps1 を 8 回実行(<name> = check-access / check-apps / check-fileio / check-gui / check-gui-data / check-logger / check-parse / check-workflow。-File はワイルドカード不可のため個別実行。GUI系2種は dev.cmd 起動中に実行)",
+    "result": "pass",
+    "details": "8種全 PASS(修正後)。check-workflow は CSV 作成後"
+  },
+  "not_verified": [
+    "ログ画面(btnLog)の表示自体の確認(T_Log の DB 内容で代替確認済み)",
+    "別 Windows・クリーン環境での検証(ロードマップ通り将来課題)",
+    "§6 パッケージング(pack.cmd)は R2 の検証対象のため本検証では未実施"
+  ],
+  "notes": "第1パスはUIA自動操作中に手動操作(データ確認ダイアログ)が混在したため、ジョブ実行の発火をUIAクリックのみで行う第2パスを追加実施し、こちらで検証を確定した。第2パスでは選択→実行→結果表示→ウィンドウ切断まで全て自動操作。"
+}
