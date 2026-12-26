@@ -10,7 +10,7 @@
 |---|---|---|
 | OS | Windows 10 / 11 | — |
 | PowerShell | 5.1(Windows 標準。`dev.cmd` は `powershell.exe -STA` を使用) | `powershell.exe -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"` |
-| Access Database Engine | **ACE OleDb プロバイダ(16.0、なければ 12.0)**。accdb への OleDb 接続に必要 | レジストリ `HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0`(なければ `.12.0`)の有無。`ClickToRun` 配下のキーは環境により存在しない場合があり、無くてもプロバイダが稼働する実測あり(R1 検証 2026-12-25) |
+| Access Database Engine | **ACE OleDb プロバイダ 16.0(必須)**。accdb への OleDb 接続は既定で 16.0 を使用する(`AccessDb.psm1` の `New-AccessConnection`。12.0 のみの環境では接続に失敗するため、16.0 Redistributable の導入が必要) | レジストリ `HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0` の有無。`ClickToRun` 配下のキーは環境により存在しない場合があり、無くてもプロバイダが稼働する実測あり(R1 検証 2026-12-25) |
 | .NET | WPF(Windows 標準に含まれる。追加インストール不要) | — |
 
 ACE が未導入の場合は Microsoft の「Microsoft Access Database Engine 2016 Redistributable」(OS のビット数に合わせて)を導入してください。
@@ -44,7 +44,7 @@ dev.cmd
 
 sample の workflow `import-customers` は Import→Transfer→Export の 3 ステップです。
 
-1. 入力 CSV を `data\in\customers.csv` として作成します。**公開リポジトリにはサンプル CSV は含まれていません**(`data\README.txt` も参照)。UTF-8・改行 CRLF で次の 5 行(ヘッダ + 4 行 = 正常 2 行 + 不正 2 行[名前空欄・数値不正])をそのまま保存します:
+1. 入力 CSV を `data\in\customers.csv` として作成します。**公開リポジトリにはサンプル CSV も `data\in` フォルダも含まれていません**(`data\README.txt` も参照)。まず `data\in` フォルダを作成し(エクスプローラーまたは `mkdir data\in`)、UTF-8・改行 CRLF で次の 5 行(ヘッダ + 4 行 = 正常 2 行 + 不正 2 行[名前空欄・数値不正])をそのまま保存します:
 
    ```csv
    Name,Amount
@@ -75,7 +75,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-parse.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 ```
 
-- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 6 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)
+- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 6 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
 - `tests/check-*.ps1` は上記 8 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
 - テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
@@ -91,5 +91,6 @@ pack.cmd
 
 ## 7. このガイドの検証状況
 
-- この手順書は **fresh clone からの独立実行検証が未実施**です(検証は Phase R1 の完了条件。検証者が実行した結果・不一致・補足箇所は本リポジトリの Issue に記録されます)
-- 現時点で「実装あり・サンプル動作確認済み」なのは、開発環境での起動・ジョブ実行実績(PR #4/#6)に基づきます
+- **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
+- それ以前の「実装あり・サンプル動作確認済み」の実績は、開発環境での起動・ジョブ実行(PR #4/#6)に基づきます
+- 別 Windows・クリーン環境での検証は未実施(将来課題)

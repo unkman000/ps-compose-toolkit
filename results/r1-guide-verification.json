@@ -30,12 +30,16 @@
     { "id": "F5", "severity": "minor", "issue": "data/README.txt の T_Log CREATE TABLE(LogId AUTOINCREMENT)は実装(AccessDb.psm1: Timestamp/Level/Source/Message)と不一致。LogId 列は存在しない", "disposition": "本PRで README.txt を修正" },
     { "id": "F6", "severity": "cosmetic", "issue": "ジョブ実行後のステータス表示でファイル名の '_' が表示されない(customersresult.csv に見える)。WPF のアクセラレータキー解釈による表示のみの問題。実ファイル名は customers_result.csv で正しい", "disposition": "本PRでは対応しない(表示のみ)。ギャップ対応候補として記録(エスケープ対応するなら framework 側の1箇所修正)" },
     { "id": "F7", "severity": "minor", "issue": "check-gui.ps1 / check-gui-data.ps1 は稼働中アプリが前提だが、ガイド§5に前提が未記載(アプリ未起動のまま実行すると両テストが失敗)", "disposition": "本PRでガイド§5に前提を明記" },
-    { "id": "F8", "severity": "major", "issue": "check-gui-data.ps1 がデータウィンドウを UIA ルート直下のトップレベルとして検索するが、現行実装ではデータウィンドウはメインウィンドウのサブツリー配下に現れる。検索方法を修正(名前+ControlType.Window、main から Descendants)", "disposition": "本PRでテストを修正。修正後全8テストが fresh clone で PASS" }
+    { "id": "F8", "severity": "major", "issue": "check-gui-data.ps1 がデータウィンドウを UIA ルート直下のトップレベルとして検索するが、現行実装ではデータウィンドウはメインウィンドウのサブツリー配下に現れる。検索方法を修正(名前+ControlType.Window、main から Descendants)", "disposition": "本PRでテストを修正。修正後全8テストが fresh clone で PASS" },
+    { "id": "F9", "severity": "minor", "source": "CodeRabbit レビュー", "issue": "接続は既定で ACE 16.0 を使用する(AccessDb.psm1 の New-AccessConnection、12.0 フォールバックなし)ため、12.0 のみの環境では起動時の確認を通過しても接続に失敗する。ガイドは 16.0 を必須と記載すべき", "disposition": "本PRでガイド§1を修正(16.0 必須と明記)。コード側の 12.0 フォールバックはギャップ対応候補として記録" },
+    { "id": "F10", "severity": "minor", "source": "CodeRabbit/Codex レビュー", "issue": "fresh clone には data\\in フォルダが存在しない(git は空ディレクトリを追跡しない)。CSV 保存前に作成手順が必要", "disposition": "本PRでガイド§4に mkdir 手順を追加" },
+    { "id": "F11", "severity": "minor", "source": "CodeRabbit レビュー", "issue": "check-gui-data.ps1 はテーブルを選択しないため、メイン画面で「都道府県」が選択されたまま実行すると失敗する", "disposition": "本PRでガイド§5に「顧客」選択の前提を明記" },
+    { "id": "F12", "severity": "minor", "source": "Codex レビュー", "issue": "検証実施済みの時点で、ガイド§7の「独立実行検証が未実施」記載が陳腐化する", "disposition": "本PRでガイド§7を更新(検証実施済み+results 参照に変更)" }
   ],
   "tests": {
-    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\\check-*.ps1 (8種、GUI系は dev.cmd 起動中に実行)",
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\\<name>.ps1 を 8 回実行(<name> = check-access / check-apps / check-fileio / check-gui / check-gui-data / check-logger / check-parse / check-workflow。-File はワイルドカード不可のため個別実行。GUI系2種は dev.cmd 起動中に実行)",
     "result": "pass",
-    "details": "check-access / check-apps / check-fileio / check-gui / check-gui-data / check-logger / check-parse / check-workflow の8種全 PASS(修正後)。check-workflow は CSV 作成後"
+    "details": "8種全 PASS(修正後)。check-workflow は CSV 作成後"
   },
   "not_verified": [
     "ログ画面(btnLog)の表示自体の確認(T_Log の DB 内容で代替確認済み)",
