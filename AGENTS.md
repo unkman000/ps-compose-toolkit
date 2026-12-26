@@ -16,17 +16,17 @@
 - **デリゲーター/オーケストレーター**: 課題の割当、差分/テストの確認、PR/レビューの管理、マージ。ソース/テストの直接編集はしない（docs/comment も原則エージェント/別PR。明示的な例外のみ）。この線をプロジェクトで変える場合は `<DELEGATOR_EDIT_POLICY>` を明記。
 - **実装エージェント**: 1課題を担当し、コード/テスト/ACを満たす。同じ課題でレビューも兼ねない。タスク単位は `<TASK_UNIT_POLICY>`。
 - **独立レビュー/監査**: 実装と別のタスク/モデルを優先。レビュー対象/方法は `<REVIEW_POLICY>`。現在のheadを読み、テスト再実行、diff scope、docs、security、edge cases、perf/rollbackを確認。blocking/non-blockingを明示。
-- **モデル/プロバイダー**: `<IMPLEMENTER_MODEL>` / `<REVIEW_MODEL>` / `<AUDITOR_MODEL>` / fallback `<FALLBACK_MODEL>`。モデル/プロバイダーは変わるので last verified。単発時間/1回の実行で優劣を断定しない。
+- **モデル/プロバイダー**: 実際の割当は**本ファイルに書かない**(環境・メンバー固有のため)。`team.md`(gitignore 済み)に置き、テンプレート `docs/team.template.md` をコピーして作成する。モデル/プロバイダーは変わるので last verified を更新。単発時間/1回の実行で優劣を断定しない。
 - レビューは実装と可能な限り別モデル。同じモデルを使う場合は理由と追加の独立確認を残す。
 
 | 役割 | 例 | フォールバック | 備考 |
 |---|---|---|---|
-| デリゲーター | `<MAIN_AGENT>` | - | 割当/確認/マージ。ソース/テスト直接編集しない（プロジェクトポリシーで例外を明記） |
-| 実装 | `<IMPLEMENTER_MODEL>` | `<FALLBACK_MODEL>` | 1課題。コード/テスト/AC |
-| 独立レビュー | `<REVIEW_MODEL>` | `<FALLBACK_MODEL>` | 実装と別モデル/タスク。レビュー対象/方法は `<REVIEW_POLICY>` |
-| 監査 | `<AUDITOR_MODEL>` | `<FALLBACK_MODEL>` | 必要時。security/data/rollback |
+| デリゲーター | `team.md` 参照 | - | 割当/確認/マージ。ソース/テスト直接編集しない（プロジェクトポリシーで例外を明記） |
+| 実装 | `team.md` 参照 | `team.md` 参照 | 1課題。コード/テスト/AC |
+| 独立レビュー | `team.md` 参照 | `team.md` 参照 | 実装と別モデル/タスク。レビュー対象/方法は `<REVIEW_POLICY>` |
+| 監査 | `team.md` 参照 | `team.md` 参照 | 必要時。security/data/rollback |
 
-チームの構成/モデル/プロバイダーは `<TEAM_COMPOSITION>` にプロジェクトごとに書く（このテンプレートの例をコピーし、不要な行は消す）。役割は固定、モデル/プロバイダーは可変。
+チームの構成/モデル/プロバイダーは `team.md`（リポジトリには含めない。テンプレート: `docs/team.template.md` をコピーして作成）に書く。役割は固定、モデル/プロバイダーは可変。
 
 ## 2. タスク管理（プロジェクトのツールに合わせる）
 
