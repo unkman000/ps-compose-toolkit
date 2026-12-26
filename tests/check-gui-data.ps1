@@ -16,8 +16,11 @@ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invok
 "clicked: 開く"
 Start-Sleep -Seconds 3
 
-$dataCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '顧客')
-$dataWin = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $dataCond)
+# データウィンドウ(顧客)は UIA ルート直下ではなくメインウィンドウのサブツリーに現れる(R1 検証 2026-12-25 実測)
+$dataCond = New-Object System.Windows.Automation.AndCondition(
+    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '顧客')),
+    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)))
+$dataWin = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dataCond)
 if (-not $dataWin) { throw 'data window not found: 顧客' }
 "data window found: $($dataWin.Current.Name)"
 
