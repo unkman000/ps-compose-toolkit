@@ -29,9 +29,13 @@ if (($actions -join ',') -ne 'Import-Customers,Transfer-Customers,Export-Custome
 "seed OK: import-customers / 3 steps ($($actions -join ' -> '))"
 
 # --- 2) 再同期で増殖しない (DELETE→INSERT) ---
+# 全件数の前後比較で全 Workflow の重複を検出しつつ、sample のステップ数も個別に確認する
+$allBefore = Invoke-AccessQuery -Connection $global:Cn -Sql "SELECT COUNT(*) AS C FROM [M_WorkflowStep]"
 Sync-Workflows -Connection $global:Cn | Out-Null
 $c = Invoke-AccessQuery -Connection $global:Cn -Sql "SELECT COUNT(*) AS C FROM [M_WorkflowStep] WHERE [WorkflowId] = 'import-customers'"
 if ([int]$c.Rows[0]['C'] -ne 3) { throw "resync left $($c.Rows[0]['C']) step rows for import-customers (expected 3)" }
+$allAfter = Invoke-AccessQuery -Connection $global:Cn -Sql "SELECT COUNT(*) AS C FROM [M_WorkflowStep]"
+if ([int]$allAfter.Rows[0]['C'] -ne [int]$allBefore.Rows[0]['C']) { throw "resync changed total step rows: $($allBefore.Rows[0]['C']) -> $($allAfter.Rows[0]['C'])" }
 "resync OK: no duplicates"
 
 # --- 3) 実Workflowを実行 (Invoke-Workflow → Action 順次実行) ---

@@ -78,7 +78,7 @@
 - 配置: `apps/<名前>/scripts/actions/<Action>.ps1`(拡張子は `.ps1`)
 - 定義: `function global:<Action名>`(AppLoader が actions を dot-source するため、**グローバル関数**として定義します)
 - 引数: `[hashtable]$Context` が必ず渡されます。**Action 間の受け渡しはこの Context 経由**(同じオブジェクトが各ステップに渡される)
-- 戻り値: ワークフロー実行の最終ステップの出力が、ジョブ完了後のステータス表示に使われます
+- 戻り値: 各ステップの出力がワークフローの戻り値となり、ジョブ完了後のステータス表示に使われます(全ステップ分が出力順に含まれます。WorkflowRunner.psm1 参照)
 - ログ: `Write-AppLog -Source '<名前>' -Level 'INFO' -Message '...'`(DB 接続があれば T_Log、無ければ logs/ にフォールバック)
 - リポジトリルート相対パスは `$global:BaseDir` 基準で扱う(import.ps1 互換シム参照)
 - **エンコーディング**: `.ps1` に日本語を含む場合は **UTF-8(BOM 付き)**で保存すること。Windows PowerShell 5.1 は BOM 無しの UTF-8 を ANSI として読み込み、文字列が文字化けします(2026-12-28 の第三者検証で実確認)
@@ -114,7 +114,7 @@ function global:Greet {
 - **ジョブが一覧に出ない** → app.json の JSON 構文・関数名の照合。AppLoader は app.json の parse 失敗を警告のみでスキップします(ジョブは一切載りません)。また `jobs[].workflowId` が `workflows[].id` と一致しているかを確認します
 - **「Action not found」系エラー** → `steps[].action` の関数名が `scripts/actions/*.ps1` 内の関数名と完全一致しているか確認します(大文字小文字も一致が必要です)
 - **ステップが 0 件** → `workflows[].steps` が空、または全ステップが非活性になっていないか確認します
-- **完了後にステータスが変わらない / エラー表示** → `main_ps.log` の最終行を確認します
+- **完了後にステータスが変わらない / エラー表示** → ログ画面(T_Log)を確認します。Action の例外は OnRunJob が捕捉して Write-AppLog に記録するため、`main_ps.log` には実行失敗の原因が書かれません(forms/main.handlers.ps1 参照)
 - 互換経路(`script`)はこの最小ガイドの対象外です
 
 ## 7. 補足
