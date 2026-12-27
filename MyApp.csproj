@@ -44,6 +44,9 @@
     <DistContent Include="framework\**\*.*" Exclude="framework\launcher\src\**\*.*;framework\launcher\bin\**\*.*" />
     <DistContent Include="apps\**\*.*" />
     <DistContent Include="data\README.txt" />
+    <DistContent Include="apply.ps1" />
+    <DistContent Include="README.md" />
+    <DistContent Include="MANIFEST.json" />
   </ItemGroup>
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

@@ -129,6 +129,25 @@ ps-compose-toolkit/
 2. `data\` に `data.accdb` を配置
 3. `Launcher.exe` をダブルクリック
 
+## 新環境（fresh）への導入手順
+
+配布 ZIP を新規環境に展開して使う場合:
+
+1. **解凍**: `MyApp_X.Y.Z.zip` を導入先フォルダに展開
+2. **孤児ファイルの確認**: 展開先フォルダで以下を実行し、`[DRY RUN]` / `Orphans: 0` になることを確認する
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File apply.ps1 -DryRun
+   ```
+   （Orphan が見つかった場合は確認あり（`apply.ps1`）または `-Force` で `.backup\` に隔離できます。`-DryRun` は変更を行いません）
+3. **起動**:
+   - **推奨**: `Launcher.exe` をダブルクリック(「main.ps1 not found」エラーが出る場合は古いビルドの ZIP の可能性 → 代替コマンドを使用)
+   - **代替**: 展開先フォルダで powershell を直接起動
+     ```powershell
+     powershell -NoProfile -ExecutionPolicy Bypass -STA -File framework\scripts\main.ps1 -DbPath ".\data\data.accdb" -SqlDir ".\framework\sql" -FormsDir ".\framework\forms" -ConfigPath ".\framework\config\app.config.json" -BaseDir "." -AppsDir ".\apps"
+     ```
+
+   ※ `data\data.accdb` は同梱されていないため、必要に応じて手元の実DBを配置してください（新規環境では同梱の `data\README.txt` に従います）。
+
 ## バージョン更新
 
 `MyApp.csproj` の `<AppVersion>` を編集 -> 次回 `pack.cmd` で
