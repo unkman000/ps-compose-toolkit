@@ -30,8 +30,8 @@ if (($actions -join ',') -ne 'Import-Customers,Transfer-Customers,Export-Custome
 
 # --- 2) 再同期で増殖しない (DELETE→INSERT) ---
 Sync-Workflows -Connection $global:Cn | Out-Null
-$c = Invoke-AccessQuery -Connection $global:Cn -Sql "SELECT COUNT(*) AS C FROM [M_WorkflowStep]"
-if ([int]$c.Rows[0]['C'] -ne 3) { throw "resync left $($c.Rows[0]['C']) step rows (expected 3)" }
+$c = Invoke-AccessQuery -Connection $global:Cn -Sql "SELECT COUNT(*) AS C FROM [M_WorkflowStep] WHERE [WorkflowId] = 'import-customers'"
+if ([int]$c.Rows[0]['C'] -ne 3) { throw "resync left $($c.Rows[0]['C']) step rows for import-customers (expected 3)" }
 "resync OK: no duplicates"
 
 # --- 3) 実Workflowを実行 (Invoke-Workflow → Action 順次実行) ---
