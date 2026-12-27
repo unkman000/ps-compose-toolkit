@@ -1,0 +1,50 @@
+{
+  "task_id": "t_a6341898",
+  "title": "Phase R2: 配布経路の検証(ZIP生成→展開→起動)",
+  "branch": "ps-compose-toolkit/t_a6341898-distribution-r2",
+  "pr": "本PR(記録と不足点リストを同一PRに含む)",
+  "verified_at": "2026-12-27T13:49+09:00 (JST)",
+  "verifier": {
+    "name": "Hermes Agent",
+    "model": "z-ai/glm-5.3-flash",
+    "note": "カードのワーカー(inkling-2-small)が14分間進展なしでスタールと判断 → reclaim して手動実施(実装側エージェントによる代替実行)"
+  },
+  "environment": {
+    "os": "Windows 11 (build 26300)",
+    "pack_msbuild": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe"
+  },
+  "procedure_results": [
+    {
+      "step": "(a) ZIP 生成(pack.cmd)",
+      "result": "pass",
+      "details": "dist/MyApp_0.0.8.zip(42,642 bytes)生成。ガイド記載の期待形式(MyApp_<バージョン>.zip)と一致。警告 MSB3644(.NET Framework 4.8 Targeting Pack 未導入)が出るが GAC 経由でビルド成功"
+    },
+    {
+      "step": "(b) 手動展開(README 手順の妥当性)",
+      "result": "pass_with_gaps",
+      "details": "ZIP は 27 エントリ(Launcher.exe + apps/ + data/README.txt + framework/)。展開自体は可能だが、README の展開手順は「上書き展開→apply.ps1」のみで fresh インストールの手順が無い。apply.ps1 自体が ZIP に同梱されていないため、README 手順は展開先で実行不能"
+    },
+    {
+      "step": "(c) 展開先からの起動",
+      "result": "fail_launcher_pass_workaround",
+      "details": "同梱 Launcher.exe は起動失敗(「main.ps1 not found: <展開先>\\scripts\\main.ps1」)。Launcher.cs が旧レイアウト(scripts/・sql/・forms/・config/ 直下)をハードコードしており、現行レイアウト(framework/ 配下)と不整合。dev.cmd 相当の正しい引数(-DbPath/-SqlDir/-FormsDir/-ConfigPath/-BaseDir)を渡せば起動成功: main_ps.log に store initialized + Main window created、data/data.accdb 自動生成を確認"
+    }
+  ],
+  "findings": [
+    { "id": "R2-1", "severity": "blocker", "issue": "Launcher.exe が旧レイアウト(scripts/main.ps1 直下等)をハードコードし、ZIP の現行レイアウト(framework/ 配下)と不整合 → 配布物からの起動が不可能", "disposition": "未対応。修正候補: Launcher.cs を framework/ 配下対応に更新、または ZIP に起動スクリプトを同梱" },
+    { "id": "R2-2", "severity": "major", "issue": "apply.ps1 が ZIP に未同梱 → README の展開後手順(apply.ps1 実行)が展開先で実行不能", "disposition": "未対応。README 手順の修正または ZIP 同梱が必要" },
+    { "id": "R2-3", "severity": "major", "issue": "README.md / docs/ / dev.cmd が ZIP 未同梱 → 展開先に手順書・起動方法の説明が存在しない。fresh ユーザーは起動コマンドを自力で組み立てる必要がある", "disposition": "未対応。同梱範囲の決定(MANIFEST)が先" },
+    { "id": "R2-4", "severity": "minor", "issue": "MSB3644 警告(.NET Framework 4.8 Targeting Pack 未導入環境でのビルド警告)。本環境では GAC 経由で成功", "disposition": "記録のみ。別 Windows・クリーン環境検証(将来課題)で再確認" },
+    { "id": "R2-5", "severity": "info", "issue": "data/in/customers.csv は ZIP 未同梱(公開方針どおり)。展開先での sample ジョブ実行には CSV 作成が必要(ガイド §4 と同様の手順)", "disposition": "方針どおり。変更不要" }
+  ],
+  "tests": {
+    "command": "pack.cmd → zip 展開 → Launcher.exe 起動(FAIL)→ powershell -STA -File framework\\scripts\\main.ps1(正引数)起動(PASS)",
+    "result": "pass_with_findings",
+    "details": "(a) PASS (b) 手順自体は実行可能だが fresh 手順の記載無し (c) Launcher は FAIL、正引数での起動は PASS"
+  },
+  "not_verified": [
+    "展開先でのジョブ実行(取込→出力)までの連結(入力 CSV 作成が必要なため今回は起動確認まで)",
+    "apply.ps1 の展開先実行(未同梱のため検証不能)"
+  ],
+  "notes": "実行は worktree(ps-compose-toolkit/t_a6341898 配下)で実施。dist/MyApp_0.0.8.zip と展開検証用ディレクトリはキャスクディレクトリ側で作成し、成果物として results 記録のみをコミットする。"
+}
