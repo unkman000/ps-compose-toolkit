@@ -1,4 +1,4 @@
-# apps/hello/scripts/actions/Greet.ps1 - 最小例: 1ステップのWorkflow Action
+﻿# apps/hello/scripts/actions/Greet.ps1 - 最小例: 1ステップのWorkflow Action
 # 呼び出し経路: app.json -> workflowId -> WorkflowRunner -> Greet (グローバル関数)
 function global:Greet {
     <#

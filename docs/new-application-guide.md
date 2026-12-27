@@ -81,6 +81,7 @@
 - 戻り値: ワークフロー実行の最終ステップの出力が、ジョブ完了後のステータス表示に使われます
 - ログ: `Write-AppLog -Source '<名前>' -Level 'INFO' -Message '...'`(DB 接続があれば T_Log、無ければ logs/ にフォールバック)
 - リポジトリルート相対パスは `$global:BaseDir` 基準で扱う(import.ps1 互換シム参照)
+- **エンコーディング**: `.ps1` に日本語を含む場合は **UTF-8(BOM 付き)**で保存すること。Windows PowerShell 5.1 は BOM 無しの UTF-8 を ANSI として読み込み、文字列が文字化けします(2026-12-28 の第三者検証で実確認)
 
 最小例(実例はこのリポジトリの `apps/hello/scripts/actions/Greet.ps1`):
 

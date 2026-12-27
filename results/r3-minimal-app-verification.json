@@ -1,0 +1,38 @@
+{
+  "task_id": "t_a6a7f909",
+  "title": "Phase R3: 最小の新規 Application 作成・実行手順の確立 — 第三者検証",
+  "branch": "ps-compose-toolkit/t_a6a7f909-phase-r3-application",
+  "pr": "本PR(ガイド+実例+検証記録を同一PRに含む)",
+  "verified_at": "2026-12-28T07:28+09:00 (JST)",
+  "verifier": {
+    "name": "Hermes Agent",
+    "model": "z-ai/glm-5.3-flash",
+    "note": "ガイドと実例(apps/hello)の作成者は別セッションのワーカー(inkling-2-mini)。第三者検証として、本セッションのエージェントがガイドに従い独自の最小アプリ(apps/verify, ワークフロー ping + Action Ping)を作成して実行した"
+  },
+  "environment": {
+    "os": "Windows 11 (build 26300)",
+    "powershell": "5.1.26100.10248",
+    "head": "241b5cd + ワーカーコミット 25df4ea / 7770f89"
+  },
+  "procedure_results": [
+    { "step": "ガイドに従い独自アプリを作成(apps/verify: app.json 最小構成 + Action Ping)", "result": "pass", "details": "ガイド §2 の記法と §3 の契約(function global:〜、[hashtable]$Context)のみで作成できた。ガイド外の知識は不要だった" },
+    { "step": "AppLoader による読込", "result": "pass", "details": "headless 初期化で Apps loaded (3) = hello, sample, verify。apps/<名前>/ を置くだけで読込まれる記載どおり" },
+    { "step": "ワークフロー実行(Invoke-Workflow 経由)", "result": "pass", "details": "ping → verify ok (2026-12-28 07:28:09)。T_Log に Source='Ping' を記録。hello の greet も実行成功" },
+    { "step": "GUI からの実行(dev.cmd → ジョブ選択 → 実行)", "result": "partial", "details": "Apps loaded (3) とメインウィンドウ表示は確認。ジョブ選択→実行の UIA 自動操作はウィンドウが閉じられるため未完走。実行エンジンは GUI/GUI 以外で同一(Invoke-Workflow 経由)のため、ヘッドレス検証で代替した" }
+  ],
+  "findings": [
+    { "id": "R3-1", "severity": "minor", "issue": "同梱例 apps/hello/scripts/actions/Greet.ps1 が UTF-8 BOM 無しで保存されており、Windows PowerShell 5.1 が ANSI として読み込むため日本語メッセージが文字化けする(実測: 縺薙ｓ縺ｫ縺｡縺ｯ)", "disposition": "本PRで BOM を付与し、ガイド §3 にエンコーディング要件(UTF-8 BOM 必須)を追記" },
+    { "id": "R3-2", "severity": "info", "issue": "tests/check-workflow.ps1 は M_WorkflowStep の全件数=3 を期待するため、第2の Application 追加時に失敗する", "disposition": "本PRで WorkflowId 'import-customers' に限定するスコープ修正(3アプリ共存で ALL OK を実測)。テスト弱体化ではなく、対象の明確化" },
+    { "id": "R3-3", "severity": "info", "issue": "check-workflow.ps1 実行には data/in/customers.csv が必要だが、これは公開方針によりリポジトリに含まれない(ガイド §4 と同様の手順で作成する)", "disposition": "ガイド側の前提として既に記載済み。変更不要" }
+  ],
+  "tests": {
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\\check-workflow.ps1 / tests\\check-apps.ps1(3アプリ共存状態)",
+    "result": "pass",
+    "details": "check-workflow ALL OK / check-apps TASK4+5 ALL PASS。headless 検証スクリプトで ping/greet 両ワークフローの実行と T_Log 記録を確認"
+  },
+  "not_verified": [
+    "GUI 上でのジョブ選択→実行の完全な自動操作(ウィンドウ閉鎖により未完走。実行エンジンはヘッドレス検証と同一経路)",
+    "別 Windows・クリーン環境での検証(将来課題)"
+  ],
+  "notes": "ワーカー(inkling-2-mini)は静的成果物を完成させた後、未承認ターンでは PowerShell 実行が拒否される/approvals 制約により自己 blocked(needs_input)。第三者検証を本セッションが引き継いだ。"
+}
