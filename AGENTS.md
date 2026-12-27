@@ -28,6 +28,12 @@
 
 チームの構成/モデル/プロバイダーは `team.md`（リポジトリには含めない。テンプレート: `docs/team.template.md` をコピーして作成）に書く。役割は固定、モデル/プロバイダーは可変。
 
+## 1.5 変更フロー（OpenSpec）
+
+- コード・テスト・配布物・開発ドキュメントに影響する変更は、着手前に OpenSpec の提案フローに通す（`/openspec-propose "内容"` → 提案の承認 → `apply` → `archive`）。タイポ修正・コメントのみの変更など瑣末なものは除外し、通常のコミットでよい。
+- 提案は `openspec/changes/<変更名>/` に置かれ、承認を得るまではコードを編集しない。実装後は `archive` で締め、仕様に反映する。
+- OpenSpec CLI が無い環境では、`openspec/specs/` と `openspec/changes/` のマークダウンを直接読み、同じ手順（提案→承認→実装→アーカイブ）を踏む。CLI は便利化であり、依存ではない。
+
 ## 2. タスク管理（プロジェクトのツールに合わせる）
 
 - タスク管理は Hermes kanban（固定/既定）。`<KANBAN_PROJECT>` / `<KANBAN_BOARD>`。別のトラッカーを使う場合のみ `<TASK_TRACKER_OVERRIDE>`。状態の扱い（planned/blocked/in progress/ready/done）は Hermes kanban の標準に合わせ、プロジェクトで変える場合は `<KANBAN_STATUS_POLICY>`。`ready` でも依存/受け入れ条件/レビュー担当を確認してから。
