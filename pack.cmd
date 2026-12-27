@@ -22,5 +22,11 @@ if errorlevel 1 (
     exit /b 1
 )
 echo === Pack succeeded ===
+rem 配布スコープの MANIFEST.json を生成し、ZIP に同梱する(apply.ps1 の期待一覧を ZIP 内容と一致させる)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0new-dist-manifest.ps1" -RepoRoot "%~dp0."
+if errorlevel 1 (
+    echo [ERROR] dist MANIFEST generation failed.
+    exit /b 1
+)
 for /f "tokens=*" %%i in ('dir /b dist\*.zip 2^>nul') do echo Output: dist\%%i
 endlocal

@@ -140,7 +140,7 @@ ps-compose-toolkit/
    ```
    （Orphan が見つかった場合は確認あり（`apply.ps1`）または `-Force` で `.backup\` に隔離できます。`-DryRun` は変更を行いません）
 3. **起動**:
-   - **推奨**: `Launcher.exe` をダブルクリック
+   - **推奨**: `Launcher.exe` をダブルクリック(「main.ps1 not found」エラーが出る場合は古いビルドの ZIP の可能性 → 代替コマンドを使用)
    - **代替**: 展開先フォルダで powershell を直接起動
      ```powershell
      powershell -NoProfile -ExecutionPolicy Bypass -STA -File framework\scripts\main.ps1 -DbPath ".\data\data.accdb" -SqlDir ".\framework\sql" -FormsDir ".\framework\forms" -ConfigPath ".\framework\config\app.config.json" -BaseDir "." -AppsDir ".\apps"
