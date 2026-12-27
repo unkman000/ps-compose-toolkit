@@ -1,0 +1,20 @@
+{
+  "name": "hello",
+  "title": "最小ツール",
+  "workflows": [
+    {
+      "id": "greet",
+      "name": "挨拶",
+      "steps": [
+        { "order": 1, "action": "Greet" }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "name": "greet",
+      "title": "挨拶",
+      "workflowId": "greet"
+    }
+  ]
+}
