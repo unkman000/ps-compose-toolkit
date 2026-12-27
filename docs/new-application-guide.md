@@ -59,7 +59,7 @@
 | `workflows[].steps[].order` | 省略可 | 省略時は配列順(1, 2, 3 …) |
 | `workflows[].steps[].action` | 必須 | 実行する Action 関数名。`scripts/actions/*.ps1` 内の関数名と**完全一致**する必要があります |
 | `workflows[].steps[].params` | 省略可 | JSON オブジェクト。ワークフロー実行時に Step 関数へ PS パラメータとして渡されます |
-| `jobs[].name` | 必須 | ジョブ識別子 |
+| `jobs[].name` | 推奨(画面表示の識別子) | 省略時はジョブが匿名オブジェクト扱いになり、実行時エラーメッセージ等で分かりづらくなります |
 | `jobs[].title` | 省略可 | ジョブ一覧に表示。省略時は `name` |
 | `jobs[].workflowId` | 必須(または `script`) | `workflows[].id` を参照する標準経路。代わりに `script`(互換シムパス)も使えますが、最小例は workflowId 方式だけを扱います |
 
