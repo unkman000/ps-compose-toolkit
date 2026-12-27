@@ -12,7 +12,7 @@ internal static class Launcher
         try
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            string mainPs1 = Path.Combine(baseDir, "scripts", "main.ps1");
+            string mainPs1 = Path.Combine(baseDir, "framework", "scripts", "main.ps1");
 
             if (!File.Exists(mainPs1))
             {
@@ -23,10 +23,11 @@ internal static class Launcher
             string psArgs = string.Format(
                 "-NoProfile -ExecutionPolicy Bypass -STA -File \"{0}\" " +
                 "-DbPath \"{1}\\data\\data.accdb\" " +
-                "-SqlDir \"{1}\\sql\" " +
-                "-FormsDir \"{1}\\forms\" " +
-                "-ConfigPath \"{1}\\config\\app.config.json\" " +
-                "-AppsDir \"{1}\\apps\"",
+                "-SqlDir \"{1}\\framework\\sql\" " +
+                "-FormsDir \"{1}\\framework\\forms\" " +
+                "-ConfigPath \"{1}\\framework\\config\\app.config.json\" " +
+                "-AppsDir \"{1}\\apps\" " +
+                "-BaseDir \"{1}\"",
                 mainPs1, baseDir);
 
             ProcessStartInfo psi = new ProcessStartInfo
