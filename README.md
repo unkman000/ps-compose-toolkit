@@ -81,10 +81,10 @@ AIエージェントに開発させる場合は `AGENTS.md` と `docs/patterns.m
 - issue: `.github/ISSUE_TEMPLATE/change.yml`
 - PR: `.github/pull_request_template.md`
 
-## フォルダ構成 (v0.0.7 構造)
+## フォルダ構成 (v0.1.0 構造)
 
 ```
-[Git管理 / マニフェスト管理]
+[Git管理]
 ps-compose-toolkit/
 ├─ framework/                    ← フレームワーク層
 │   ├─ launcher/
@@ -97,18 +97,20 @@ ps-compose-toolkit/
 │   ├─ sql/                      ← SQL
 │   └─ config/                   ← 共通設定
 │
-├─ apps/                         ← 業務アプリ層
+├─ apps/                         ← 業務アプリ層 (apps/<名前>/ を追加するだけで読込まれる)
+│   ├─ hello/                    ← 最小 Application 実例 (docs/new-application-guide.md)
 │   └─ sample/                   ← サンプル業務 (app.json 定義 + Action スクリプト)
 │
+├─ tests/                        ← セルフチェック (tests/check-*.ps1)
+├─ docs/                         ← 手順・ガイド
+├─ tools/                        ← ビルド用スクリプト (new-dist-manifest.ps1)
 ├─ data/                         ← ランタイムデータ
 │   ├─ data.accdb                ← 実 DB (Git 管理外)
 │   └─ README.txt
 │
 ├─ MyApp.csproj
 ├─ dev.cmd / pack.cmd / clean.cmd
-├─ apply.ps1                     ← ワークスペース同期
-├─ migrate-to-0.0.7.ps1          ← 一度だけ実行する構造移行スクリプト
-├─ MANIFEST.json                 ← 期待ファイル一覧
+├─ apply.ps1                     ← ワークスペース同期 (配布 ZIP にも同梱)
 ├─ CHANGELOG.md                  ← 変更履歴
 ├─ VISION.md                     ← 設計思想・判断ログ
 ├─ .gitignore .gitattributes
@@ -117,12 +119,11 @@ ps-compose-toolkit/
 [管理対象外 (apply.ps1 が触らない)]
 ├─ data/*.accdb                  ← 実DB
 ├─ bin/ obj/                     ← MSBuild 中間
-├─ dist/                         ← 配布物
+├─ dist/                         ← 配布物 (MyApp_0.1.0.zip + MANIFEST は ZIP 内に同梱)
 ├─ .backup/                      ← apply.ps1 の退避先
 ├─ .git/                         ← Git
 └─ *.log                         ← ログ
 ```
-
 ## エンドユーザー向け配布物
 
 1. `MyApp_X.Y.Z.zip` を解凍
