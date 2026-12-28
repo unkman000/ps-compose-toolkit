@@ -27,7 +27,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 工程 | 状態 | 要点 |
 |---|---|---|
 | 1. Platform の準備 | サンプル動作確認済み | 8 モジュール+起動フロー。部品利用の文書はマップ/VISION のみ |
-| 2. Application の新規作成 | **未整備(手順・仕様)** | 最大ギャップ。必要情報=ディレクトリ構成/app.json 記法リファレンス/必要ファイル/起動方法 |
+| 2. Application の新規作成 | **整備済み・検証済み(2026-12-28)** | `docs/new-application-guide.md`(app.json 最小記法+Action 契約)+実例 `apps/hello/`。第三者がガイドに従い独自アプリを作成し実行できることを検証済み(`results/r3-minimal-app-verification.json`) |
 | 3a. 部品を利用したサンプルの動作 | サンプル動作確認済み | Platform(main.ps1)が読み込む共通部品を利用する構成で動作実績あり |
 | 3b. Application 単位の部品選択機構 | **未実装=最初の目標には不要・将来の拡張候補** | main.ps1 の固定読込で sample 構築は成立するため |
 | 4. Application 固有処理の実装 | サンプル動作確認済み | actions/ ドットソース読込。作り方指針は `docs/reference/functional-patterns.md` に部分記載 |
@@ -36,10 +36,10 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 7a. テスト資産の存在 | あり+実行実績あり | `tests/check-*.ps1` 8 種。開発フローで全 PASS 実績(PR #4/#6)。CI 未整備 |
 | 7b. Application の最低限の動作確認手順 | **整備済み・検証済み** | `docs/tool-construction-guide.md` として整備。R1 実証検証(fresh clone)で起動・ジョブ実行・8 テスト全 PASS(結果: `results/r1-guide-verification.json`) |
 | 7c. Application の詳細なテスト設計指針 | 将来課題 | — |
-| 8a. パッケージ生成 | ZIP 生成の実績あり(v0.0.8) | **生成物の展開・起動までは未確認** |
-| 8b. 配布物の展開 | README の手動手順のみ | 専用導入機能なし |
-| 8c. 展開後のワークスペース整理 | 実装あり・**実適用は未確認** | `apply.ps1`=MANIFEST 比較+孤児ファイル退避(導入機能ではない) |
-| 8d. 展開先での起動確認 | **未確認** | 8a→8b→8d の連結検証が未実施 |
+| 8a. パッケージ生成 | 実績あり(v0.0.8) | 配布スコープの MANIFEST.json を pack 時に自動生成(`new-dist-manifest.ps1`)。MSB3644 警告はクリーン環境で要確認 |
+| 8b. 配布物の展開 | **検証済み(2026-12-28)** | apply.ps1/README.md/MANIFEST.json を同梱。README に fresh 手順を追記 |
+| 8c. 展開後のワークスペース整理 | **検証済み(2026-12-28)** | fresh 展開で apply.ps1 -DryRun: Orphans 0 / Missing 0 を確認(data/ は MANIFEST スコープ外) |
+| 8d. 展開先での起動確認 | **検証済み(2026-12-28)** | Launcher.exe を現行レイアウト対応に修正済み。展開先から起動成功(main window created をログで確認) |
 | 9. ドキュメント整合 | **整備済み** | README 旧タイトル解消・`.hermes/plans/` 参照切れ修正は PR #1/#3 で修正済み |
 
 ## フェーズ
@@ -56,6 +56,8 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 ### Phase R2: 配布経路の検証(並行可)
 
+**完了(2026-12-28)**: 3 確認(ZIP 生成/手動展開/展開先起動)を実施し、不足点 R2-1〜R5 を記録(`results/r2-distribution-verification.json`)。R2-1(Launcher 不整合)/R2-2(apply.ps1 未同梱)/R2-3(README 未同梱)は修正済み(PR #6/#8/#9)。
+
 - **到達状態**: 既存 sample のパッケージ生成から別ディレクトリへの展開・起動までを検証し、配布上の不足を把握する
 - **確認項目(別々に実施・記録)**: (a) ZIP 生成(`pack.cmd`) (b) 手動展開(README 手順の妥当性) (c) 展開先からの起動
 - **成果物**: 3 確認の結果記録+配布上の不足点リスト
@@ -63,6 +65,8 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 - **扱わない**: 別 Windows・クリーン環境での検証(将来課題)
 
 ### Phase R3: 最小の新規 Application を作成・実行する手順の確立(並行可)
+
+**完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。
 
 - **到達状態**: 手順書に従って、sample 以外の最小ツールを新規作成・実行できる
 - **成果物**: 新規作成手順(app.json 記法リファレンスは**最小 Application に必要な範囲のみ**+必要ファイル一式)+最小ツールの実例
