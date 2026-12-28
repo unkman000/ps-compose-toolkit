@@ -94,7 +94,8 @@ switch ($Command) {
             if (-not $extra) { break }
             Write-Output ("dialog: " + $extra.Current.Name)
             foreach ($b in $extra.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond)) {
-                try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break } catch {}
+                try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break }
+                catch { Write-Output ('  skip button (not invokable): ' + $_.Exception.Message) }
             }
             Start-Sleep -Milliseconds 600
         }
