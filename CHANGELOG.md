@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ## [Unreleased]
 
+### v0.0.9 進行中 (2026-12-28) — 配布経路の整備 (Phase R2/R3)
+
+作業場: 公開リポジトリ(PSR #6〜#10、kanban 8 カード)。詳細な検証記録は `results/` を参照。
+
+### Added
+- **新規最小 Application 作成ガイド (新規)**: `docs/new-application-guide.md`(app.json 最小記法+Action 契約+失敗時確認)+ 実例 `apps/hello/`(R3)
+- **new-dist-manifest.ps1 (新規)**: pack 時に ZIP 実体から配布スコープの MANIFEST.json(実サイズ+SHA256)を生成し同梱。data/ はスコープ外(ユーザーデータ保護)
+- **配布 ZIP 同梱物の追加**: apply.ps1 / README.md / MANIFEST.json を同梱(DistContent)
+
+### Fixed
+- **Launcher.exe が旧レイアウトを参照する問題を修正**: `framework\scripts\main.ps1` を解決し、起動引数を dev.cmd 相当に修正(配布 ZIP からの起動が可能に)
+- **README**: fresh 環境の展開→孤児確認→起動手順を追記、Launcher エラー時の代替コマンドを明記
+
 ### v0.0.9 進行中 (2026-12-02) — マスタ駆動Workflowの参照実装 (Issue #4)
 
 作業場: 非公開のローカル環境 (v0.0.8末にリポジトリ名を `ps-compose-toolkit` へ変更)
