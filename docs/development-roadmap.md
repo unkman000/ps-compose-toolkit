@@ -66,7 +66,9 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 ### Phase R3: 最小の新規 Application を作成・実行する手順の確立(並行可)
 
-**完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。検証はヘッドレス実行(Invoke-Workflow 経由)とアプリ読込まで。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。
+**完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。検証はヘッドレス実行(Invoke-Workflow 経由)とアプリ読込まで。
+
+**マイルストーン(2026-12-28)**: **v0.1.0 をリリース**(タグ + GitHub Release、ZIP 添付)。R1〜R3 の到達点をまとめた最初のタグ付き版。追加検証(apply 実行 clean/orphan 隔離、サンプル ETL 一式)も全 pass(`results/v0.1.0-release-verification.json`)。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。
 
 - **到達状態**: 手順書に従って、sample 以外の最小ツールを新規作成・実行できる
 - **成果物**: 新規作成手順(app.json 記法リファレンスは**最小 Application に必要な範囲のみ**+必要ファイル一式)+最小ツールの実例
