@@ -1,0 +1,32 @@
+{
+  "release": "v0.1.0",
+  "task_id": "t_5f376e6e",
+  "verified_at": "2026-12-28T12:00+09:00 (JST)",
+  "verifier": {
+    "name": "Hermes Agent",
+    "model": "z-ai/glm-5.3-flash"
+  },
+  "environment": {
+    "os": "Windows 11 (build 26300)",
+    "head": "f9fa6b7(PR #15 マージ済み main)",
+    "artifact": "dist/MyApp_0.1.0.zip"
+  },
+  "procedure_results": [
+    { "step": "pack.cmd でリリース ZIP 生成", "result": "pass", "details": "MyApp_0.1.0.zip(33 エントリ)。配布スコープ MANIFEST 30 ファイル(apps/hello を含む)を実サイズ+SHA256 付きで生成し同梱" },
+    { "step": "fresh 展開 + 孤児確認", "result": "pass", "details": "apply.ps1 -DryRun: Expected 30 / Current 31 / Orphans 0 / Missing 0 / Workspace clean" },
+    { "step": "パッケージからのアプリ読込", "result": "pass", "details": "headless 初期化で apps loaded: hello, sample" },
+    { "step": "ワークフロー実行(パッケージ同梱の hello)", "result": "pass", "details": "greet → こんにちは (2026-12-28)。T_Log にも正しく記録。UTF-8 BOM 修正の効果を実証(R3 検証時は文字化けだった)" }
+  ],
+  "findings": [
+    { "id": "V010-1", "severity": "info", "issue": "GUI 経由の実行成功パス(挨拶ジョブ → 完了表示)の画面上での確認は未実施", "disposition": "作業者が画面ロック中のため後日確認。エラー経路(ジョブ選択→実行→エラー表示→T_Log)は GUI で検証済み、成功パスはヘッドレス(同一エンジン経路 Invoke-Workflow)で検証済み" }
+  ],
+  "release_gate": {
+    "f6_status_escape": "対応済み(ConvertTo-SafeLabel、ドットソース検証済み)",
+    "version_consistency": "csproj 0.1.0 / CHANGELOG [0.1.0] - 2026-12-28 / README 構成図更新",
+    "distribution_chain": "ZIP 生成 → 展開 → 孤児確認 → アプリ読込 → ワークフロー実行 まで連結検証済み"
+  },
+  "not_verified": [
+    "GUI 上でのジョブ選択→実行→完了表示の画面確認(画面ロック中のため後日)",
+    "別 Windows・クリーン環境での検証(将来課題)"
+  ]
+}
