@@ -1,7 +1,7 @@
 {
   "release": "v0.1.0",
   "task_id": "t_5f376e6e",
-  "verified_at": "2026-12-28T12:00+09:00 (JST)",
+  "verified_at": "2026-12-28T13:00+09:00 (JST)",
   "verifier": {
     "name": "Hermes Agent",
     "model": "z-ai/glm-5.3-flash"
@@ -12,13 +12,49 @@
     "artifact": "dist/MyApp_0.1.0.zip"
   },
   "procedure_results": [
-    { "step": "pack.cmd でリリース ZIP 生成", "result": "pass", "details": "MyApp_0.1.0.zip(33 エントリ)。配布スコープ MANIFEST 30 ファイル(apps/hello を含む)を実サイズ+SHA256 付きで生成し同梱" },
-    { "step": "fresh 展開 + 孤児確認", "result": "pass", "details": "apply.ps1 -DryRun: Expected 30 / Current 31 / Orphans 0 / Missing 0 / Workspace clean" },
-    { "step": "パッケージからのアプリ読込", "result": "pass", "details": "headless 初期化で apps loaded: hello, sample" },
-    { "step": "ワークフロー実行(パッケージ同梱の hello)", "result": "pass", "details": "greet → こんにちは (2026-12-28)。T_Log にも正しく記録。UTF-8 BOM 修正の効果を実証(R3 検証時は文字化けだった)" }
+    {
+      "step": "pack.cmd でリリース ZIP 生成",
+      "result": "pass",
+      "details": "MyApp_0.1.0.zip(33 エントリ)。配布スコープ MANIFEST 30 ファイル(apps/hello を含む)を実サイズ+SHA256 付きで生成し同梱"
+    },
+    {
+      "step": "fresh 展開 + 孤児確認",
+      "result": "pass",
+      "details": "apply.ps1 -DryRun: Expected 30 / Current 31 / Orphans 0 / Missing 0 / Workspace clean"
+    },
+    {
+      "step": "パッケージからのアプリ読込",
+      "result": "pass",
+      "details": "headless 初期化で apps loaded: hello, sample"
+    },
+    {
+      "step": "ワークフロー実行(パッケージ同梱の hello)",
+      "result": "pass",
+      "details": "greet → こんにちは (2026-12-28)。T_Log にも正しく記録。UTF-8 BOM 修正の効果を実証(R3 検証時は文字化けだった)"
+    },
+    {
+      "step": "apply.ps1 実行(DryRun 無し)— clean ケース(cls)",
+      "result": "pass",
+      "details": "Workspace is clean. Nothing to do. .backup 不生成。root 直下の自由ファイルは隔離対象外(設計どおり: 孤児検査はマネージドディレクトリ内のみ)"
+    },
+    {
+      "step": "apply.ps1 実行(DryRun 無し)— orphan 隔離ケース",
+      "result": "pass",
+      "details": "apps/hello/junk.ps1 を検出(Orphans 1)→ .backup/20261228_125744/orphans/apps/hello/junk.ps1 へ退避(内容保持)。ユーザーデータ data/out は未接触"
+    },
+    {
+      "step": "サンプル ETL 一式(リリース ZIP 上)",
+      "result": "pass",
+      "details": "ガイドどおりに data/in/customers.csv を作成(4 行: 有効 2 + 不正 2)→ Invoke-Workflow 'import-customers' → imported ok=2 skip=2 / DB customers 2 行 / data/out/customers_result.csv 生成"
+    }
   ],
   "findings": [
-    { "id": "V010-1", "severity": "info", "issue": "GUI 経由の実行成功パス(挨拶ジョブ → 完了表示)の画面上での確認は未実施", "disposition": "作業者が画面ロック中のため後日確認。エラー経路(ジョブ選択→実行→エラー表示→T_Log)は GUI で検証済み、成功パスはヘッドレス(同一エンジン経路 Invoke-Workflow)で検証済み" }
+    {
+      "id": "V010-1",
+      "severity": "info",
+      "issue": "GUI 経由の実行成功パス(挨拶ジョブ → 完了表示)の画面上での確認は未実施",
+      "disposition": "作業者が画面ロック中のため後日確認。エラー経路(ジョブ選択→実行→エラー表示→T_Log)は GUI で検証済み、成功パスはヘッドレス(同一エンジン経路 Invoke-Workflow)で検証済み"
+    }
   ],
   "release_gate": {
     "f6_status_escape": "対応済み(ConvertTo-SafeLabel、ドットソース検証済み)",
@@ -26,7 +62,7 @@
     "distribution_chain": "ZIP 生成 → 展開 → 孤児確認 → アプリ読込 → ワークフロー実行 まで連結検証済み"
   },
   "not_verified": [
-    "GUI 上でのジョブ選択→実行→完了表示の画面確認(画面ロック中のため後日)",
+    "GUI 上でのジョブ選択→実行→完了表示の画面確認(画面ロック中のため後日。エラー経路は GUI 検証済み)",
     "別 Windows・クリーン環境での検証(将来課題)"
   ]
 }
