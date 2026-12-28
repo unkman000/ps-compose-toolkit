@@ -46,6 +46,11 @@
       "step": "サンプル ETL 一式(リリース ZIP 上)",
       "result": "pass",
       "details": "ガイドどおりに data/in/customers.csv を作成(4 行: 有効 2 + 不正 2)→ Invoke-Workflow 'import-customers' → imported ok=2 skip=2 / DB customers 2 行 / data/out/customers_result.csv 生成"
+    },
+    {
+      "step": "GUI 成功経路(tools/uia-app.ps1 + tests/check-gui.ps1)",
+      "result": "pass",
+      "details": "ジョブ一覧→挨拶選択→実行→ステータス「完了 (こんにちは (2026-12-28))」を UIA 自動操作で検証(F6 エスケープ+BOM 修正の回帰テストを兼ねる)。画面ロック中のセッションでも UIA 操作・読取が機能することを実証"
     }
   ],
   "findings": [
@@ -62,7 +67,6 @@
     "distribution_chain": "ZIP 生成 → 展開 → 孤児確認 → アプリ読込 → ワークフロー実行 まで連結検証済み"
   },
   "not_verified": [
-    "GUI 上でのジョブ選択→実行→完了表示の画面確認(画面ロック中のため後日。エラー経路は GUI 検証済み)",
     "別 Windows・クリーン環境での検証(将来課題)"
   ]
 }
