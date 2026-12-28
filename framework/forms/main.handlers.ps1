@@ -1,4 +1,11 @@
-﻿function global:OnFormLoaded {
+﻿function global:ConvertTo-SafeLabel {
+    # WPF Label は `_` をアクセスキー mnemonic として解釈するため、表示前に `__` へエスケープする (F6)
+    param([string]$Text)
+    if ($null -eq $Text) { return '' }
+    return $Text.Replace('_', '__')
+}
+
+function global:OnFormLoaded {
     # 起動時: $global:Apps からジョブ一覧をコンボに積む (WpfBuilder の Add_Loaded から呼ばれる)
     param($Form, $Controls)
     if (-not $Controls.ContainsKey('cboJobs')) { return }
@@ -102,7 +109,7 @@ function global:OnRunJob {
     }
     $job = $cmb.Tag[$sel]
     $Controls['btnRun'].IsEnabled = $false
-    $Controls['lblStatus'].Content = "実行中: $sel ..."
+    $Controls['lblStatus'].Content = "実行中: $(ConvertTo-SafeLabel $sel) ..."
     $Form.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
     try {
         if ($job.PSObject.Properties['workflowId'] -and $job.workflowId) {
@@ -118,10 +125,10 @@ function global:OnRunJob {
         } else {
             throw "job '$sel' has neither workflowId nor script"
         }
-        $Controls['lblStatus'].Content = "完了 ($([string]$result))"
+        $Controls['lblStatus'].Content = "完了 ($(ConvertTo-SafeLabel ([string]$result)))"
     } catch {
         Write-AppLog -Source 'OnRunJob' -Level 'ERROR' -Message "${sel}: $_"
-        $Controls['lblStatus'].Content = "エラー: $_"
+        $Controls['lblStatus'].Content = "エラー: $(ConvertTo-SafeLabel ([string]$_))"
         [System.Windows.MessageBox]::Show("ジョブエラー:`n$_`n`n詳細はログ画面を確認してください", 'Error')
     } finally {
         $Controls['btnRun'].IsEnabled = $true
@@ -140,4 +147,11 @@ function global:OnOpenLog {
     $w = New-FormFromJson -JsonPath (Join-Path $global:FormsDir 'log.json') -HandlersDir $global:FormsDir
     $w.Owner = $Form
     [void]$w.ShowDialog()
+}
+
+function global:ConvertTo-SafeLabel {
+    # WPF Label は `_` をアクセスキー mnemonic として解釈するため、表示前に `__` へエスケープする (F6)
+    param([string]$Text)
+    if ($null -eq $Text) { return '' }
+    return $Text.Replace('_', '__')
 }
