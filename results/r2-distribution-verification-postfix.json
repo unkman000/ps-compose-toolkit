@@ -1,0 +1,31 @@
+{
+  "task_id": "t_a6341898-postfix",
+  "title": "Phase R2 修正後の配布経路検証(merged main からの再実行)",
+  "branch": "main",
+  "pr": "PR #8(Launcher 修正)/#9(同梱物+MANIFEST)マージ後の main(2d6f51d 時点)で実施",
+  "verified_at": "2026-12-28T07:00+09:00 (JST)",
+  "verifier": {
+    "name": "Hermes Agent",
+    "model": "z-ai/glm-5.3-flash",
+    "note": "R2-1/2/3 修正マージ後の受入確認として実施"
+  },
+  "environment": {
+    "os": "Windows 11 (build 26300)",
+    "head": "2d6f51d(PR #8/#9 マージ済み main)"
+  },
+  "procedure_results": [
+    { "step": "(a) ZIP 生成(pack.cmd)", "result": "pass", "details": "dist/MyApp_0.0.8.zip(30 エントリ)。new-dist-manifest.ps1 が配布スコープの MANIFEST.json(28 ファイル、実サイズ+SHA256)を生成して同梱" },
+    { "step": "(b) 手動展開 + 孤児確認", "result": "pass", "details": "fresh 展開(30 エントリ)→ apply.ps1 -DryRun: Expected 28 / Current 29 / Orphans 0 / Missing 0 / Workspace clean。破壊的隔離なし(data/ はスコープ外)" },
+    { "step": "(c) 展開先からの起動", "result": "pass", "details": "Launcher.exe(修正済みビルド)を実行 → main_ps.log に store initialized + Main window created を確認。旧レイアウト問題(R2-1)は解消" }
+  ],
+  "findings": [
+    { "id": "R2-1", "severity": "blocker", "issue": "Launcher.exe 旧レイアウト不整合", "disposition": "解消済み(PR #8)。展開先からの起動を実測確認" },
+    { "id": "R2-2", "severity": "major", "issue": "apply.ps1 未同梱", "disposition": "解消済み(PR #9)。apply.ps1 -DryRun を展開先で実行可能" },
+    { "id": "R2-3", "severity": "major", "issue": "README.md 未同梱", "disposition": "解消済み(PR #9)。README fresh 手順も同梱" }
+  ],
+  "not_verified": [
+    "展開先でのジョブ実行(取込→出力)の連結(入力 CSV 作成が必要)",
+    "別 Windows・クリーン環境での検証(将来課題)"
+  ],
+  "notes": "この記録により R2 の完了条件(3 確認+不足点の文書化)は修正後の状態で満たされる。R2-4(MSB3644)/R2-5(CSV 非同梱)は前回記録のまま。"
+}

@@ -56,7 +56,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 ### Phase R2: 配布経路の検証(並行可)
 
-**完了(2026-12-28)**: 3 確認(ZIP 生成/手動展開/展開先起動)を実施し、不足点 R2-1〜R5 を記録(`results/r2-distribution-verification.json`)。R2-1(Launcher 不整合)/R2-2(apply.ps1 未同梱)/R2-3(README 未同梱)は修正済み(PR #6/#8/#9)。
+**完了(2026-12-28)**: 3 確認(ZIP 生成/手動展開/展開先起動)を実施し、不足点 R2-1〜R5 を記録(`results/r2-distribution-verification.json`)。R2-1(Launcher 不整合)/R2-2(apply.ps1 未同梱)/R2-3(README 未同梱)は修正済み(PR #8/#9)。修正後の main から ZIP を再生成し、展開 → Launcher.exe 起動 → apply.ps1 -DryRun(Orphans 0/Missing 0)を受入確認済み(`results/r2-distribution-verification-postfix.json`)。
 
 - **到達状態**: 既存 sample のパッケージ生成から別ディレクトリへの展開・起動までを検証し、配布上の不足を把握する
 - **確認項目(別々に実施・記録)**: (a) ZIP 生成(`pack.cmd`) (b) 手動展開(README 手順の妥当性) (c) 展開先からの起動
@@ -66,7 +66,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 ### Phase R3: 最小の新規 Application を作成・実行する手順の確立(並行可)
 
-**完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。
+**完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。検証はヘッドレス実行(Invoke-Workflow 経由)とアプリ読込まで。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。
 
 - **到達状態**: 手順書に従って、sample 以外の最小ツールを新規作成・実行できる
 - **成果物**: 新規作成手順(app.json 記法リファレンスは**最小 Application に必要な範囲のみ**+必要ファイル一式)+最小ツールの実例
