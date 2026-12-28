@@ -4,9 +4,9 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-28
 
-### v0.0.9 進行中 (2026-12-28) — 配布経路の整備 (Phase R2/R3)
+### 配布経路の整備 (Phase R2/R3)
 
 作業場: 公開リポジトリ(PSR #6〜#10、kanban 8 カード)。詳細な検証記録は `results/` を参照。
 
@@ -18,8 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 ### Fixed
 - **Launcher.exe が旧レイアウトを参照する問題を修正**: `framework\scripts\main.ps1` を解決し、起動引数を dev.cmd 相当に修正(配布 ZIP からの起動が可能に)
 - **README**: fresh 環境の展開→孤児確認→起動手順を追記、Launcher エラー時の代替コマンドを明記
+- **ステータス表示の `_` エスケープ (F6)**: WPF Label が `_` をアクセスキーとして解釈し表示が欠落する問題を修正(ジョブ名・実行結果・エラー表示)
+- **ビルドスクリプトを tools/ へ移動**: new-dist-manifest.ps1 を tools/ 配下に集約し、csproj の旧 MANIFEST コピー手順を除去(生成物をリポジトリに置かない)
 
-### v0.0.9 進行中 (2026-12-02) — マスタ駆動Workflowの参照実装 (Issue #4)
+### マスタ駆動Workflowの参照実装 (Issue #4)
 
 作業場: 非公開のローカル環境 (v0.0.8末にリポジトリ名を `ps-compose-toolkit` へ変更)
 

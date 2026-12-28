@@ -154,23 +154,5 @@ ps-compose-toolkit/
 `dist\MyApp_X.Y.Z.zip` が出力されます。
 
 ```xml
-<AppVersion>0.0.8</AppVersion>
-```
-
-## v0.0.7 への移行手順
-
-旧構造 (v1.0.x) からの初回移行:
-
-```cmd
-:: 1. 旧 zip を展開した状態のフォルダで:
-powershell -ExecutionPolicy Bypass -File migrate-to-0.0.7.ps1
-
-:: 2. 孤児ファイル隔離:
-powershell -ExecutionPolicy Bypass -File apply.ps1
-
-:: 3. Launcher.exe を新構造でビルド:
-pack.cmd
-
-:: 4. 動作確認:
-dev.cmd
+<AppVersion>0.1.0</AppVersion>
 ```
