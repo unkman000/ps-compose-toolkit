@@ -16,11 +16,16 @@ function global:Invoke-NotepadRpa {
     param([hashtable]$Context = @{})
 
     function Get-RpaWindowByTitle([string]$Needle) {
-        # タイトル部分一致でウィンドウを探す(PropertyCondition は完全一致のため列挙して絞り込む)
+        # タイトル部分一致でウィンドウを探す(PropertyCondition は完全一致のため列挙して絞り込む)。
+        # 列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする
         $root = [System.Windows.Automation.AutomationElement]::RootElement
         $hits = @()
         foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
-            if ($w.Current.Name -like ("*" + $Needle + "*")) { $hits += $w }
+            try {
+                if ($w.Current.Name -like ("*" + $Needle + "*")) { $hits += $w }
+            } catch [System.Windows.Automation.ElementNotAvailableException] {
+                continue
+            }
         }
         return $hits
     }
@@ -74,10 +79,14 @@ function global:Invoke-NotepadRpa {
         # 4) 元に戻す(未保存状態を解消)→ ウィンドウだけをクリーンに閉じる(利用者のメモ帳には触れない)
         $vp.SetValue($original)
         $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
-        Start-Sleep -Milliseconds 500
-        # 閉じ残りがあれば成功と返さない(呼び出し元に実態を伝える)
-        $left = @(Get-RpaWindowByTitle -Needle $marker)
-        if ($left.Count -gt 0) { throw 'notepad window did not close cleanly - left open for manual handling' }
+        # 閉じ確認は期限付き(5秒・300ms 間隔)。期限内に閉じた場合のみ成功を返す
+        $deadline = (Get-Date).AddSeconds(5)
+        $closed = $false
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 300
+            if (-not @(Get-RpaWindowByTitle -Needle $marker).Count) { $closed = $true; break }
+        }
+        if (-not $closed) { throw 'notepad window did not close cleanly within 5s - left open for manual handling' }
         $msg = "RPA OK (メモ帳 {0} 文字を書き込み・読み返し一致。ウィンドウはクリーンに閉じました)" -f $new.Length
     }
     finally {
