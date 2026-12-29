@@ -9,25 +9,82 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot -Parent
 
+function Get-Unwrapped {
+    # 括弧 / 単一要素パイプライン / CommandExpressionAst を剥いた実体を返す
+    # (AST 上は if 条件もハッシュテーブル値も PipelineAst で包まれているため)
+    param($Ast)
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        if ($null -eq $Ast) { break }
+        if ($Ast -is [System.Management.Automation.Language.ParenExpressionAst]) {
+            $Ast = $Ast.Expression; $changed = $true
+        } elseif ($Ast -is [System.Management.Automation.Language.PipelineAst] -and $Ast.PipelineElements.Count -eq 1) {
+            $Ast = $Ast.PipelineElements[0]; $changed = $true
+        } elseif ($Ast -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $Ast = $Ast.Expression; $changed = $true
+        }
+    }
+    return $Ast
+}
+
+function Get-StaticCondition {
+    # 条件式の静的評価: $true/$false/定数 → $true/$false、それ以外(不確定) → $null
+    param($Condition)
+    if ($null -eq $Condition) { return $null }
+    $Condition = Get-Unwrapped $Condition
+    if ($Condition -is [System.Management.Automation.Language.ConstantExpressionAst]) { return [bool]$Condition.Value }
+    if ($Condition -is [System.Management.Automation.Language.VariableExpressionAst]) {
+        $up = $Condition.VariablePath.UserPath
+        if ($up -ieq 'true') { return $true }
+        if ($up -ieq 'false') { return $false }
+    }
+    return $null
+}
+
+function Test-FunctionReachable {
+    # dot-source 時にその関数宣言が実行されるか: 関数本体のネストは未実行(除外)、
+    # if 分岐は節の条件が静的に確定している場合のみ到達性を判定する(不確定なら保守的に除外)。
+    param([System.Management.Automation.Language.FunctionDefinitionAst]$Fn)
+    $p = $Fn.Parent
+    while ($null -ne $p) {
+        if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+        if ($p -is [System.Management.Automation.Language.IfStatementAst]) {
+            # Clauses は Tuple[ExpressionAst, StatementBlockAst] の列(Condition/Body というプロパティは無い)
+            $verdict = $null   # $true=到達する節の内側 / $false=到達しない節の内側 / $null=不確定
+            foreach ($cl in @($p.Clauses)) {
+                $body = $cl.Item2
+                $inBody = ($Fn.Extent.StartOffset -ge $body.Extent.StartOffset -and $Fn.Extent.EndOffset -le $body.Extent.EndOffset)
+                $c = Get-StaticCondition $cl.Item1
+                if ($inBody) {
+                    if ($c -eq $false) { return $false }   # 静的に偽の節は実行されない
+                    $verdict = $c; break
+                }
+                # 手前の節が静的に真なら else/後続節は到達しない
+                if ($c -eq $true) { return $false }
+            }
+            if ($null -eq $verdict) {
+                # 節の内側ではなかった → else 節。手前の節が不確定なら到達性も不確定。
+                foreach ($cl in @($p.Clauses)) {
+                    if ((Get-StaticCondition $cl.Item1) -eq $null) { return $false }
+                }
+            }
+        }
+        $p = $p.Parent
+    }
+    return $true
+}
+
 function Get-GlobalFunctionNames {
-    # ファイルが定義する global 関数名の集合(実行せず AST で検査)
+    # ファイルが定義する global 関数の集合(実行せず AST で検査)
     param([string]$Path)
     $names = New-Object System.Collections.Generic.HashSet[string]
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
-    # dot-source 時点で定義済みになるのはファイル直下の宣言だけ(関数内・if 等のブロック内は実行されるまで未定義)
-    # → ルートの named block (Begin/Process/End) に直置きの宣言だけを採用する
-    $top = @()
-    foreach ($blk in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) {
-        if ($null -ne $blk) { $top += @($blk.Statements) }
-    }
-    foreach ($st in $top) {
-        if ($st -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
-        # `function global:X` のみ(AppLoader が dot-source → WorkflowRunner は Get-Command でグローバル解決)
-        # AST の Name は環境により 'global:X' / 'X' の両形式があり得るため、Extent で global 判定してから剥く
-        if ($st.Extent.Text -match '(?i)^\s*function\s+global\s*:') {
-            [void]$names.Add(($st.Name -replace '^global:', ''))
-        }
+    foreach ($fn in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        if ($fn.Name -notlike 'global:*') { continue }
+        # `function global:X` は AST 上 Name='global:X' / IsGlobal=false になるため、プレフィックス剥きで判定
+        if (Test-FunctionReachable -Fn $fn) { [void]$names.Add(($fn.Name -replace '^global:', '')) }
     }
     return $names
 }
@@ -37,7 +94,8 @@ function Test-Contracts {
     $errs = @(); $warns = @()
 
     if (!(Test-Path -LiteralPath $AppsDir)) { throw "apps dir not found: $AppsDir" }
-    $appDirs = @(Get-ChildItem -LiteralPath $AppsDir -Directory)
+    # 列挙順を Name ソートで確定(ネガティブテストの横断参照検証が順序依存にならないように)
+    $appDirs = @(Get-ChildItem -LiteralPath $AppsDir -Directory | Sort-Object Name)
     if ($appDirs.Count -eq 0) { throw "no apps under: $AppsDir" }
 
     $titles = @{}
@@ -164,26 +222,49 @@ function Test-Contracts {
     # forms ↔ handlers。FormsDir を指定したのに存在しない場合は省略せず例外(検査漏れ防止)。
     if ($PSBoundParameters.ContainsKey('FormsDir')) {
         if (!(Test-Path -LiteralPath $FormsDir)) { throw "forms dir not found: $FormsDir" }
-        $referencedHandlers = New-Object System.Collections.Generic.HashSet[string]
+        # 参照集合は解決済みフルパスで管理(大小無視)。ランタイム(WpfBuilder)は Join-Path で解決するため
+        # ./ 付きや大小のゆらぎを吸収し、未参照判定と比較できる。
+        $referencedPaths = New-Object System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($j in Get-ChildItem -LiteralPath $FormsDir -Filter '*.json') {
             $def = Get-Content -LiteralPath $j.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             $hs = $def.form.handlersScript
-            if ($hs) { [void]$referencedHandlers.Add([string]$hs) }
+            # 注意: コマンド引数位置の `[string]$hs` はキャストではなく文字列連結になるため、キャストを書かない
+            if ($hs) { [void]$referencedPaths.Add([IO.Path]::GetFullPath((Join-Path $FormsDir $hs))) }
         }
-        # コード側の参照も検査対象: handlersScript = '<file>' の抽出(削除済み参照先を検出)
+        # コード側の参照も AST から抽出(生テキスト regex だとコメント内の文字列まで誤検出するため)。
+        # 空ファイルは Get-Content -Raw が $null を返すため [string] で正規化してから判定する。
         foreach ($f in Get-ChildItem -LiteralPath $FormsDir -Filter '*.ps1') {
-            $raw = Get-Content -LiteralPath $f.FullName -Raw
-            foreach ($m in [regex]::Matches($raw, "handlersScript\s*=\s*'([^']+\.ps1)'")) {
-                [void]$referencedHandlers.Add($m.Groups[1].Value)
+            $raw = [string](Get-Content -LiteralPath $f.FullName -Raw)
+            if (-not $raw) { continue }
+            $tokens = $null; $perrs = $null
+            $fast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$perrs)
+            foreach ($ht in $fast.FindAll({ param($a) $a -is [System.Management.Automation.Language.HashtableAst] }, $true)) {
+                foreach ($kv in $ht.KeyValuePairs) {
+                    if ($kv.Item1.Extent.Text -match '(?i)handlersScript') {
+                        # 値は PipelineAst で包まれているため剥いてから定数判定する
+                        $v = Get-Unwrapped $kv.Item2
+                        if ($v -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+                            [void]$referencedPaths.Add([IO.Path]::GetFullPath((Join-Path $FormsDir $v.Value)))
+                        }
+                    }
+                }
+            }
+            foreach ($asg in $fast.FindAll({ param($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+                if ($asg.Left.Extent.Text -match '(?i)handlersScript') {
+                    $v = Get-Unwrapped $asg.Right
+                    if ($v -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+                        [void]$referencedPaths.Add([IO.Path]::GetFullPath((Join-Path $FormsDir $v.Value)))
+                    }
+                }
             }
         }
-        foreach ($hn in $referencedHandlers) {
-            if (!(Test-Path -LiteralPath (Join-Path $FormsDir $hn) -PathType Leaf)) {
-                $errs += "handlers script missing: $hn (参照はあるがファイルが存在しない)"
+        foreach ($rp in $referencedPaths) {
+            if (!(Test-Path -LiteralPath $rp -PathType Leaf)) {
+                $errs += "handlers script missing: $rp (参照はあるがファイルが存在しない)"
             }
         }
         foreach ($h in Get-ChildItem -LiteralPath $FormsDir -Filter '*.handlers.ps1') {
-            if (-not $referencedHandlers.Contains($h.Name)) {
+            if (-not $referencedPaths.Contains($h.FullName)) {
                 $warns += "handler not referenced: $($h.Name) (json/forms の handlersScript から参照されていない)"
             }
         }
@@ -203,9 +284,11 @@ Write-Output ("contracts OK: " + $r.Warnings.Count + " warning(s)")
 $tmp = Join-Path $env:TEMP ("contract-neg-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
     $ok = Join-Path $tmp 'okapp'; New-Item -ItemType Directory -Path (Join-Path $ok 'scripts\actions') -Force | Out-Null
-    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"},{"name":"j5","workflowId":"wfx"}]}' |
+    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"},{"action":"BlockThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"},{"name":"j5","workflowId":"wfx"}]}' |
         Set-Content -LiteralPath (Join-Path $ok 'app.json') -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
+    # 定数 $true の if ブロック内の定義は dot-source 時に確実に定義される → 実装として認めるべき(誤拒否ガード)
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\BlockThing.ps1') -Value 'if ($true) { function global:BlockThing { } }' -Encoding UTF8
 
     $bad = Join-Path $tmp 'badapp'; New-Item -ItemType Directory -Path (Join-Path $bad 'scripts\actions') -Force | Out-Null
     '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]},{"id":"wfx","name":"x","steps":[{"action":"NestedThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
@@ -226,6 +309,7 @@ try {
     # 正常系(誤拒否ガード): name 省略・order 省略はエラーにならない
     $okErrs = ($n.Errors | Where-Object { $_ -match 'okapp' }) -join ' | '
     if ($okErrs -match 'mismatch|not ordered') { throw ("negative test: false positive on okapp: " + $okErrs) }
+    if ($okErrs -match "action 'BlockThing'") { throw ("negative test: if(`$true) block function wrongly rejected: " + $okErrs) }
     # 他 app の workflow を参照する job は正当(共通スコープ解決) → 誤検出しない
     if ($all -match [regex]::Escape("job 'j5'")) { throw 'negative test: cross-app workflowId reference wrongly rejected (j5)' }
     Write-Output ("negative test (apps): " + $n.Errors.Count + " findings detected as designed")
@@ -237,22 +321,32 @@ try {
 $tmp2 = Join-Path $env:TEMP ("contract-forms-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
     $fd = Join-Path $tmp2 'forms'; New-Item -ItemType Directory -Path $fd -Force | Out-Null
-    '{"form":{"handlersScript":"good.handlers.ps1"}}' | Set-Content -LiteralPath (Join-Path $fd 'main.json') -Encoding UTF8
+    # ./ 付き参照(正規化して解決されるべき = 未参照誤警告が出てはいけない)
+    '{"form":{"handlersScript":"./good.handlers.ps1"}}' | Set-Content -LiteralPath (Join-Path $fd 'main.json') -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $fd 'good.handlers.ps1') -Value '# good' -Encoding UTF8
     '{"form":{"handlersScript":"missing.handlers.ps1"}}' | Set-Content -LiteralPath (Join-Path $fd 'other.json') -Encoding UTF8
-    Set-Content -LiteralPath (Join-Path $fd 'builder.ps1') -Value "handlersScript = 'ghost.handlers.ps1'" -Encoding UTF8
+    # コード側参照: ハッシュテーブル実体(main.handlers.ps1 と同じ形)から AST で抽出される
+    Set-Content -LiteralPath (Join-Path $fd 'builder.ps1') -Value '$spec = @{ form = @{ handlersScript = ''ghost.handlers.ps1'' } }' -Encoding UTF8
+    # コメント内の handlersScript は参照ではない(誤検出ガード)
+    Set-Content -LiteralPath (Join-Path $fd 'commented.ps1') -Value "# handlersScript = 'removed.handlers.ps1'" -Encoding UTF8
+    # 空ファイル(0バイト)でもクラッシュしない
+    [IO.File]::WriteAllText((Join-Path $fd 'empty.handlers.ps1'), '')
     # dead handler: 参照は無いが自分の名前をコメントに含む(内容 grep 方式なら誤って「参照あり」になる)
     Set-Content -LiteralPath (Join-Path $fd 'dead.handlers.ps1') -Value '# dead.handlers.ps1 - 未参照' -Encoding UTF8
 
     $f2 = Test-Contracts -AppsDir (Join-Path $root 'apps') -FormsDir $fd
     $fa = ($f2.Errors -join ' | ')
-    foreach ($expect in @('handlers script missing: missing.handlers.ps1', 'handlers script missing: ghost.handlers.ps1')) {
+    foreach ($expect in @('handlers script missing', 'missing.handlers.ps1', 'ghost.handlers.ps1')) {
         if ($fa -notmatch [regex]::Escape($expect)) { throw ("negative test (forms): expected finding not raised: " + $expect) }
     }
+    # コメント内参照は誤検出しない
+    if ($fa -match [regex]::Escape('removed.handlers.ps1')) { throw ("negative test (forms): comment-only reference wrongly flagged: " + $fa) }
     $dw = ($f2.Warnings -join ' | ')
     if ($dw -notmatch [regex]::Escape('handler not referenced: dead.handlers.ps1')) {
         throw ("negative test (forms): dead handler not flagged: " + $dw)
     }
+    # ./ 付き参照は正規化されて解決される → 未参照誤警告が出ない
+    if ($dw -match [regex]::Escape('good.handlers.ps1')) { throw ("negative test (forms): ./ reference wrongly flagged unreferenced: " + $dw) }
     Write-Output ("negative test (forms): " + $f2.Errors.Count + " errors / " + $f2.Warnings.Count + " warnings as designed")
 
     # FormsDir 指定済みで不在 → 例外(省略時のみ検査省略)
