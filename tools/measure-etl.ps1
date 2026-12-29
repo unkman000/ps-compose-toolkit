@@ -22,8 +22,9 @@ if (-not $apps['sample']) { throw 'sample app not loaded' }
 
 # 1) 大量データ CSV を生成(有効 $Rows 件 + 不正 $InvalidRows 件)
 $inCsv = Join-Path $root 'data\in\customers.csv'
-$inBak = $null
-if (Test-Path -LiteralPath $inCsv) { $inBak = $inCsv + '.measure-bak'; Move-Item -LiteralPath $inCsv -Destination $inBak -Force }
+$inBak = $inCsv + '.measure-bak'
+if (Test-Path -LiteralPath $inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force }   # 前回の異常終了で残った退避を復元
+if (Test-Path -LiteralPath $inCsv) { Move-Item -LiteralPath $inCsv -Destination $inBak -Force } else { $inBak = $null }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Name,Amount')

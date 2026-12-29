@@ -22,8 +22,9 @@ $repo = Split-Path $PSScriptRoot -Parent
 
 # 0) 大量データ CSV を生成(check-contracts の fixture と同じ形式+大量行)
 $inCsv = Join-Path $repo 'data\in\customers.csv'
-$inBak = $null
-if (Test-Path -LiteralPath $inCsv) { $inBak = $inCsv + '.measure-bak'; Move-Item -LiteralPath $inCsv -Destination $inBak -Force }
+$inBak = $inCsv + '.measure-bak'
+if (Test-Path -LiteralPath $inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force }   # 前回の異常終了で残った退避を復元(利用者データの保護)
+if (Test-Path -LiteralPath $inCsv) { Move-Item -LiteralPath $inCsv -Destination $inBak -Force } else { $inBak = $null }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Name,Amount')
@@ -34,8 +35,8 @@ for ($i = 1; $i -le $InvalidRows; $i++) { $lines.Add(('不正顧客{0},abc' -f $
 Write-Host ("fixture: " + ($Rows + $InvalidRows) + " rows")
 
 # 1) リソース変数を先に初期化(起動途中で失敗しても finally で後片付けできるように)
+#    注意: $inBak は上で退避済みの参照を保持する必要があるため、ここでは初期化しない
 $app = $null; $wd = $null; $wdScript = $null; $probeDb = $null
-$inBak = $null
 
 # 2) アプリを起動。DB は一時パスに新規初期化し、実データには触れない(data.accdb は同梱されないためコピーもしない)
 $probeDb = Join-Path $env:TEMP ('ui-freeze-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.accdb')
@@ -187,11 +188,16 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     Stop-Process -Id $wd.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
     $samples = @([IO.File]::ReadAllLines($wdFile) | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+,[01]$' })
+    # 集計はサンプルのタイムスタンプ差で行う(hung サンプルの計測自体が最大 2s かかるため間隔は一定ではない)
     $totalMs = 0; $hungMs = 0; $maxHang = 0; $curHang = 0; $intervals = 0
-    foreach ($line in $samples) {
-        $parts = $line -split ','
-        $totalMs += 500
-        if ($parts[1] -eq '1') { $hungMs += 500; $curHang += 500; if ($curHang -gt $maxHang) { $maxHang = $curHang } }
+    for ($si = 0; $si -lt $samples.Count; $si++) {
+        $parts = $samples[$si] -split ','
+        $t = [int]$parts[0]
+        $nextT = if ($si -lt $samples.Count - 1) { [int]($samples[$si + 1] -split ',')[0] } else { $t }
+        $dt = $nextT - $t
+        if ($dt -le 0) { continue }   # 最終サンプルや同時刻は計上しない
+        $totalMs += $dt
+        if ($parts[1] -eq '1') { $hungMs += $dt; $curHang += $dt; if ($curHang -gt $maxHang) { $maxHang = $curHang } }
         else { if ($curHang -gt 0) { $intervals++ }; $curHang = 0 }
     }
     if ($curHang -gt 0) { $intervals++ }
