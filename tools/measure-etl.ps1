@@ -22,10 +22,10 @@ if (-not $apps['sample']) { throw 'sample app not loaded' }
 
 # 1) 大量データ CSV を生成(有効 $Rows 件 + 不正 $InvalidRows 件)
 $inCsv = Join-Path $root 'data\in\customers.csv'
-$inBak = '$inCsv.measure-bak'
+$inBak = "$inCsv.measure-bak"
 if (Test-Path -LiteralPath $inBak) {
     # 前回異常終了時の退避が残っている場合は改名保存する(自動復元で利用者の新しい更新を壊さない)
-    Move-Item -LiteralPath $inBak -Destination ($inBak + '-prev-' + (Get-Date -Format 'yyyyMMddHHmmss')) -Force
+    Move-Item -LiteralPath $inBak -Destination ("$inBak-prev-" + (Get-Date -Format 'yyyyMMddHHmmss')) -Force
 }
 if (Test-Path -LiteralPath $inCsv) { Move-Item -LiteralPath $inCsv -Destination $inBak -Force } else { $inBak = $null }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null

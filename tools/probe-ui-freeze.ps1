@@ -22,10 +22,16 @@ $repo = Split-Path $PSScriptRoot -Parent
 
 # 0) 大量データ CSV を生成(check-contracts の fixture と同じ形式+大量行)
 $inCsv = Join-Path $repo 'data\in\customers.csv'
-$inBak = $inCsv + '.measure-bak'
-if (Test-Path -LiteralPath $inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force }   # 前回の異常終了で残った退避を復元(利用者データの保護)
+$inBak = "$inCsv.measure-bak"
+if (Test-Path -LiteralPath $inBak) {
+    # 前回異常終了時の退避が残っている場合は改名保存する(自動復元で利用者の新しい更新を壊さない)
+    Move-Item -LiteralPath $inBak -Destination ("$inBak-prev-" + (Get-Date -Format 'yyyyMMddHHmmss')) -Force
+}
 if (Test-Path -LiteralPath $inCsv) { Move-Item -LiteralPath $inCsv -Destination $inBak -Force } else { $inBak = $null }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null
+$resCsv = Join-Path $repo 'data\out\customers_result.csv'
+$resBak = $null
+if (Test-Path -LiteralPath $resCsv) { $resBak = $resCsv + '.measure-bak'; Move-Item -LiteralPath $resCsv -Destination $resBak -Force }
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Name,Amount')
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
@@ -231,4 +237,5 @@ finally {
     if ($probeDb) { Remove-Item -LiteralPath $probeDb -Force -ErrorAction SilentlyContinue }
     if ($wdScript) { Remove-Item -LiteralPath $wdScript -Force -ErrorAction SilentlyContinue }
     if ($inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force } else { Remove-Item -LiteralPath $inCsv -Force -ErrorAction SilentlyContinue }
+    if ($resBak) { Move-Item -LiteralPath $resBak -Destination $resCsv -Force } else { Remove-Item -LiteralPath $resCsv -Force -ErrorAction SilentlyContinue }
 }
