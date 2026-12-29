@@ -22,17 +22,23 @@ $repo = Split-Path $PSScriptRoot -Parent
 
 # 0) 大量データ CSV を生成(check-contracts の fixture と同じ形式+大量行)
 $inCsv = Join-Path $repo 'data\in\customers.csv'
+$inBak = $null
+if (Test-Path -LiteralPath $inCsv) { $inBak = $inCsv + '.measure-bak'; Move-Item -LiteralPath $inCsv -Destination $inBak -Force }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add('Name,Amount')
-for ($i = 1; $i -le $Rows; $i++) { $lines.Add(('計測顧客{0:D6},{1}' -f $i, ($i * 1.5))) }
+$inv = [System.Globalization.CultureInfo]::InvariantCulture
+for ($i = 1; $i -le $Rows; $i++) { $lines.Add(('計測顧客{0:D6},{1}' -f $i, ($i * 1.5).ToString($inv))) }
 for ($i = 1; $i -le $InvalidRows; $i++) { $lines.Add(('不正顧客{0},abc' -f $i)) }
 [IO.File]::WriteAllLines($inCsv, $lines)
 Write-Host ("fixture: " + ($Rows + $InvalidRows) + " rows")
 
-# 1) アプリを起動。DB は同梱の空 data.accdb のコピーを使い、実データには触れない
+# 1) アプリを起動。DB は一時パスに新規初期化し、実データには触れない(data.accdb は同梱されないためコピーもしない)
 $probeDb = Join-Path $env:TEMP ('ui-freeze-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.accdb')
-Copy-Item -LiteralPath (Join-Path $repo 'data\data.accdb') -Destination $probeDb -Force
+foreach ($m in 'AccessDb','SqlLoader','FolderPicker','WpfBuilder','WorkflowRunner','FileIo','Logger','AppLoader') {
+    Import-Module (Join-Path $repo "framework\scripts\modules\$m.psm1") -Force -Global
+}
+Initialize-Store -DbPath $probeDb -AppJson @() | Out-Null
 $appLog = Join-Path $env:TEMP ('ui-freeze-app-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.log')
 $app = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File',
     (Join-Path $repo 'framework\scripts\main.ps1'),
@@ -150,9 +156,9 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     # 5) ウォッチドッグ停止+集計
     Stop-Process -Id $wd.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    $rows = @([IO.File]::ReadAllLines($wdFile) | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+,[01]$' })
+    $samples = @([IO.File]::ReadAllLines($wdFile) | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+,[01]$' })
     $totalMs = 0; $hungMs = 0; $maxHang = 0; $curHang = 0; $intervals = 0
-    foreach ($line in $rows) {
+    foreach ($line in $samples) {
         $parts = $line -split ','
         $totalMs += 500
         if ($parts[1] -eq '1') { $hungMs += 500; $curHang += 500; if ($curHang -gt $maxHang) { $maxHang = $curHang } }
@@ -160,7 +166,8 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     }
     if ($curHang -gt 0) { $intervals++ }
     Write-Host ('observed: ' + $totalMs + ' ms, hung ' + $hungMs + ' ms (' + [Math]::Round($hungMs * 100.0 / [Math]::Max(1, $totalMs), 1) + '%), max hang ' + $maxHang + ' ms, intervals ' + $intervals)
-    $verdict = if ($totalMs -eq 0) { 'no samples' }
+    $verdict = if ($samples.Count -lt 5) { 'watchdog failure - no conclusion (samples insufficient)' }
+               elseif ($totalMs -eq 0) { 'no samples' }
                elseif ($hungMs -gt $totalMs * 0.5) { 'UI freeze dominates - 非同期化の価値が高い' }
                elseif ($hungMs -gt 0) { 'UI freeze detected - 体感に影響' }
                else { 'UI stayed responsive' }
@@ -169,7 +176,7 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     $outJson = Join-Path $env:TEMP 'ui-freeze-last.json'
     @{ rows = $Rows; invokeMs = $sw.ElapsedMilliseconds; observedMs = $totalMs;
        hungMs = $hungMs; maxHangMs = $maxHang; hangIntervals = $intervals;
-       verdict = $verdict; samples = $rows.Count } |
+       verdict = $verdict; samples = $samples.Count } |
         ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $outJson -Encoding UTF8
     Write-Host ('json written: ' + $outJson)
 }
@@ -182,4 +189,5 @@ finally {
     [System.Data.OleDb.OleDbConnection]::ReleaseObjectPool()
     Remove-Item -LiteralPath $probeDb -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $wdScript -Force -ErrorAction SilentlyContinue
+    if ($inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force } else { Remove-Item -LiteralPath $inCsv -Force -ErrorAction SilentlyContinue }
 }

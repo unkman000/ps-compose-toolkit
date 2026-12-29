@@ -2,15 +2,15 @@
   "spike": "計測: 大量データ ETL + UI 固まり(非同期化の採否材料)",
   "date": "2026-12-30",
   "deliverables": [
-    "tools/measure-etl.ps1 - 行数 N を指定して顧客CSVを生成しヘッドレス ETL を実行、所要時間と行/秒を測定",
-    "tools/probe-ui-freeze.ps1 - アプリを捨てDBで起動し、独立ウォッチドッグ プロセスが SendMessageTimeout(WM_NULL) で UI 応答性を 500ms 間隔に記録"
+    "tools/measure-etl.ps1 - 行数 N を指定して顧客CSVを生成しヘッドレス ETL を実行、所要時間と行/秒を測定(全行取込の assert 付き、既存 CSV は退避/復元)",
+    "tools/probe-ui-freeze.ps1 - アプリを新規一時 DB で起動し、独立ウォッチドッグ プロセスが SendMessageTimeout(WM_NULL) で UI 応答性を 500ms 間隔に記録"
   ],
   "measurements": [
     {
       "path": "headless (measure-etl)",
       "rows": 1000,
-      "totalMs": 5317,
-      "rowsPerSec": 188.1
+      "totalMs": 5126,
+      "rowsPerSec": 195.1
     },
     {
       "path": "headless (measure-etl)",
@@ -19,21 +19,17 @@
       "rowsPerSec": 150.7
     },
     {
-      "path": "GUI 経由 (probe-ui-freeze, T_Log 証跡)",
-      "rows": 10000,
-      "totalMs": "約1500 (Transfer 01:57:29 → complete 01:57:30)",
-      "rowsPerSec": "約6600"
-    },
-    {
-      "path": "UI 応答性 (watchdog 72.5s 観測)",
+      "path": "GUI 経由 10,000行 (修正版プローブ, ウォッチドッグ 136 サンプル)",
+      "jobMs": 68903,
       "hungMs": 0,
-      "verdict": "UI freeze 未観測 (0%)"
+      "maxHangMs": 0,
+      "verdict": "UI freeze 0%"
     }
   ],
-  "open_question": "同一 workflow・同一 CSV で headless 66秒 vs アプリ経由 1.5秒の 44倍差。UI スレッド固まりの有無という採否判断には影響しない(どちらの値でも UI freeze は長くない)が、性能特性の理解には残課題。要因候補: ACE 接続の初期化/プーリング差、計測時の環境負荷。深掘りは必要性が生じた時点で",
-  "decision": "非同期化の緊急性なし: 10k 行規模でも UI freeze は観測されず、体感問題は現時点で存在しない。非同期化(0.3.0 候補)は、実業務でより大規模データや長時間ジョブを扱うことが確認されてから再評価する。計測ツールは残置し、必要になった時に再計測できる",
+  "decision": "非同期化は不要と判断: 10,000 行(約 69 秒)のジョブ実行中も UI は完全に応答し続けた(固まり 0/136 サンプル)。長時間ジョブでも体感問題は観測されていないため、非同期化(0.3.0 候補)は見送る。計測ツールは残置し、必要になった時に再計測する",
+  "open_question": "同一ワークフロー・同一 CSV でジョブ完了時間が実行により約 1.5 秒〜約 69 秒と変動する(T_Log のタイムスタンプで確認済み)。DB ファイルの生成方法(コピー vs 新規初期化)や ACE のページ割り当てが関係する可能性があるが、未特定。UI 固まりの採否判断には影響しない(どちらの所要時間でも固まりは観測されない)。性能の深掘りは必要性が生じた時点で",
   "not_verified": [
-    "GitHub ランナー上での計測(ツールはローカル実行想定)",
+    "GitHub ランナー上での計測",
     "クラシック notepad/旧 OS での動作差"
   ]
 }
