@@ -75,6 +75,8 @@ function Find-Aid([System.Windows.Automation.AutomationElement]$Element, [string
             [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)))
 }
 
+$tlogOk = -1   # T_Log から取れない場合は -1(verdict ゲート無効)
+
 # 2) 顧客CSV取込ジョブを選択して実行
 try {
     $cbo = Find-Aid $win 'cboJobs'
@@ -179,7 +181,7 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
         $dt2 = New-Object System.Data.DataTable
         [void]$da2.Fill($dt2)
         Write-Host ('  customers rows in app DB: ' + $dt2.Rows[0]['C'])
-        foreach ($r in $dt.Rows) { if ($r['Source'] -eq 'Transfer-Customers' -and ([string]$r['Message']) -match '^ok=(\d+)') { $script:tlogOk = [int]$Matches[1] } }
+        foreach ($r in $dt.Rows) { if ($r['Source'] -eq 'Transfer-Customers' -and ([string]$r['Message']) -match '^ok=(\d+)') { $tlogOk = [int]$Matches[1] } }
         $cn.Close(); $cn.Dispose()
         Remove-Item -LiteralPath $dbgDb -Force -ErrorAction SilentlyContinue
     } catch { Write-Host ('  T_Log dump failed: ' + $_.Exception.Message) }
@@ -201,7 +203,6 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
         else { if ($curHang -gt 0) { $intervals++ }; $curHang = 0 }
     }
     if ($curHang -gt 0) { $intervals++ }
-    $tlogOk = -1   # T_Log から取れない場合は -1(ゲート無効)
     Write-Host ('observed: ' + $totalMs + ' ms, hung ' + $hungMs + ' ms (' + [Math]::Round($hungMs * 100.0 / [Math]::Max(1, $totalMs), 1) + '%), max hang ' + $maxHang + ' ms, intervals ' + $intervals)
     # 検出限界: SendMessageTimeout のタイムアウト 2 秒未満の停止は hung として検出されない
     # verdict はジョブの完了・取込件数の確認後に出す(T_Log の ok 件数でゲート)
