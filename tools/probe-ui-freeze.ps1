@@ -119,7 +119,7 @@ try {
     $wdFile = Join-Path $env:TEMP ('ui-freeze-wd-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.csv')
     [IO.File]::WriteAllText($wdFile, "t,hung`r`n")
     $wdCmd = @"
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class HP { [DllImport('user32.dll', SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r); }'
+Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public static class HP { [DllImport(\"user32.dll\", SetLastError=true)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r); }"
 `$sw = [Diagnostics.Stopwatch]::StartNew()
 `$hwnd = [IntPtr]$hwnd
 while (`$sw.Elapsed.TotalSeconds -lt 600) {
@@ -149,6 +149,8 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     Write-Host ("watchdog ready (samples=" + $n + ")")
 
     # 4) ジョブ実行(UIA Invoke は完了までブロックする=それ自体が固まり時間の一部として観測される)
+    # shortcut: ジョブが未処理例外で失敗するとアプリ側がモーダル MessageBox を出し、Invoke が戻らず
+    #   集計に進めない。その場合は手動で閉じる(通常の不正行は SKIP になるため発生は稀)
     $btn = Find-Aid $win 'btnRun'
     if (-not $btn) { throw 'btnRun not found' }
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -176,6 +178,7 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
         $dt2 = New-Object System.Data.DataTable
         [void]$da2.Fill($dt2)
         Write-Host ('  customers rows in app DB: ' + $dt2.Rows[0]['C'])
+        foreach ($r in $dt.Rows) { if ($r['Source'] -eq 'Transfer-Customers' -and ([string]$r['Message']) -match '^ok=(\d+)') { $script:tlogOk = [int]$Matches[1] } }
         $cn.Close(); $cn.Dispose()
         Remove-Item -LiteralPath $dbgDb -Force -ErrorAction SilentlyContinue
     } catch { Write-Host ('  T_Log dump failed: ' + $_.Exception.Message) }
@@ -192,10 +195,13 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
         else { if ($curHang -gt 0) { $intervals++ }; $curHang = 0 }
     }
     if ($curHang -gt 0) { $intervals++ }
+    $tlogOk = -1   # T_Log から取れない場合は -1(ゲート無効)
     Write-Host ('observed: ' + $totalMs + ' ms, hung ' + $hungMs + ' ms (' + [Math]::Round($hungMs * 100.0 / [Math]::Max(1, $totalMs), 1) + '%), max hang ' + $maxHang + ' ms, intervals ' + $intervals)
     # 検出限界: SendMessageTimeout のタイムアウト 2 秒未満の停止は hung として検出されない
+    # verdict はジョブの完了・取込件数の確認後に出す(T_Log の ok 件数でゲート)
     $verdict = if ($samples.Count -lt 5) { 'watchdog failure - no conclusion (samples insufficient)' }
                elseif ($totalMs -eq 0) { 'no samples' }
+               elseif ($tlogOk -ge 0 -and $tlogOk -lt $Rows) { ("job did not import all rows (ok=" + $tlogOk + ") - inconclusive") }
                elseif ($hungMs -gt $totalMs * 0.5) { 'UI freeze dominates - 非同期化の価値が高い' }
                elseif ($hungMs -gt 0) { 'UI freeze detected - 体感に影響' }
                else { 'UI stayed responsive (detection limit: stalls under 2s are not counted)' }
