@@ -13,7 +13,7 @@
     <Deterministic>true</Deterministic>
 
     <AppName>MyApp</AppName>
-    <AppVersion>0.1.1</AppVersion>
+    <AppVersion>0.2.0</AppVersion>
     <DistDir>$(MSBuildProjectDirectory)\dist\$(AppName)_$(AppVersion)</DistDir>
 
     <MSBuildWarningsAsMessages>MSB3644</MSBuildWarningsAsMessages>

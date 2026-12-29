@@ -1,0 +1,42 @@
+{
+  "version": "0.2.0",
+  "date": "2026-12-30",
+  "scope": "検証の自動化(CI/クリーン環境)+ 契約チェッカー + RPA/UiA 実証 をまとめたマイナーリリース(PR #51/#52/#53)",
+  "procedure_results": [
+    {
+      "step": "pack.cmd でリリース ZIP 生成",
+      "result": "pass",
+      "details": "MyApp_0.2.0.zip(36 エントリ)。配布スコープ MANIFEST を pack 時に自動生成し同梱"
+    },
+    {
+      "step": "fresh 展開 + apply.ps1 -DryRun",
+      "result": "pass",
+      "details": "Orphans 0 / Missing 0 / Workspace is clean(MANIFEST version 0.2.0)"
+    },
+    {
+      "step": "headless 初期化(パッケージ同梱)",
+      "result": "pass",
+      "details": "apps loaded: hello, rpa-demo, sample(3 アプリ)/ store initialized + workflows synced"
+    },
+    {
+      "step": "ワークフロー実行(hello greet)",
+      "result": "pass",
+      "details": "Invoke-Workflow 'greet' → こんにちは (2026-12-30)"
+    },
+    {
+      "step": "サンプル ETL(sample import-customers)",
+      "result": "pass",
+      "details": "data/in/customers.csv(4 行: 有効 2+不正 2)→ imported ok=2 skip=2 / DB customers 2 行 / 結果 CSV 生成"
+    },
+    {
+      "step": "RPA 実証(rpa-demo notepad-rpa)",
+      "result": "pass",
+      "details": "Invoke-Workflow 'notepad-rpa' → メモ帳起動→UIA ValuePattern で 48 文字書き込み→読み返し一致→クリーンクローズ(残存プロセス 0)"
+    }
+  ],
+  "not_verified": [
+    "GitHub ランナー上での RPA 実証(notepad は存在するが、spike は CI ゲートに入れていない)",
+    "別 Windows・物理環境での検証(CI の windows-latest がクリーン Windows 環境として機能するため、実質カバレッジは向上。物理機は将来課題のまま)"
+  ],
+  "notes": "RPA 実証の採否判断・学習事項は results/uia-rpa-spike.json を参照(0.3.0 候補: UiA ヘルパーの modules/ 化)"
+}
