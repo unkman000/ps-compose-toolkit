@@ -1,5 +1,5 @@
 ﻿function global:OnLogRefresh {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     try {
         $filter = ''
         if ($Controls.ContainsKey('txtFilter')) { $filter = [string]$Controls['txtFilter'].Text }
@@ -24,7 +24,7 @@
 }
 
 function global:OnLogExport {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $dlg = New-Object Microsoft.Win32.SaveFileDialog
     $dlg.Filter = "CSV|*.csv"
     $dlg.FileName = "log_$(Get-Date -Format 'yyyyMMdd_HHmmss').csv"

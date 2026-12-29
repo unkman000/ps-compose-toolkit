@@ -207,7 +207,7 @@ function Build-WpfStackLayout {
     $Window.Content = $outer
     $Window.Add_Loaded({
         if (Get-Command -Name 'Load-SettingsToForm' -ErrorAction SilentlyContinue) {
-            try { Load-SettingsToForm -Form $Window -Controls $Window.Tag.Controls } catch {}
+            try { Load-SettingsToForm -Form $Window -Controls $Window.Tag.Controls } catch { Write-Verbose ("settings load skipped: " + $_.Exception.Message) }
         }
     }.GetNewClosure())
 }
@@ -298,7 +298,7 @@ function Build-WpfSettingsLayout {
 
     $Window.Add_Loaded({
         if (Get-Command -Name 'Load-SettingsToForm' -ErrorAction SilentlyContinue) {
-            try { Load-SettingsToForm -Form $Window -Controls $Window.Tag.Controls } catch {}
+            try { Load-SettingsToForm -Form $Window -Controls $Window.Tag.Controls } catch { Write-Verbose ("settings load skipped: " + $_.Exception.Message) }
         }
     }.GetNewClosure())
 }
@@ -338,12 +338,12 @@ function New-SettingCard {
         $title.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
     }
 
-    $input = New-WpfControl -Spec $Spec.input -OwnerWindow $Window
-    if ($input -is [System.Windows.FrameworkElement]) {
-        $input.HorizontalAlignment = 'Stretch'
+    $inpCtrl = New-WpfControl -Spec $Spec.input -OwnerWindow $Window
+    if ($inpCtrl -is [System.Windows.FrameworkElement]) {
+        $inpCtrl.HorizontalAlignment = 'Stretch'
     }
-    if ($Spec.name) { $Window.Tag.Controls[$Spec.name] = $input }
-    [void]$stack.Children.Add($input)
+    if ($Spec.name) { $Window.Tag.Controls[$Spec.name] = $inpCtrl }
+    [void]$stack.Children.Add($inpCtrl)
 
     $border.Child = $stack
     return $border

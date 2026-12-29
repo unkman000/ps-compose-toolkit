@@ -53,7 +53,7 @@ function global:OnFormLoaded {
 
 function global:OnOpenData {
     # 選択テーブルの閲覧/編集ウィンドウを開く (app.json の fields から動的生成)
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $cmbT = $Controls['cboTables']
     $sel = [string]$cmbT.SelectedItem
     Write-AppLog -Source 'OnOpenData' -Level 'DEBUG' -Message "invoked sel='${sel}' items=$($cmbT.Items.Count)"
@@ -100,7 +100,7 @@ function global:OnOpenData {
 }
 
 function global:OnRunJob {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $cmb = $Controls['cboJobs']
     $sel = [string]$cmb.SelectedItem
     if (-not $sel -or -not ($cmb.Tag -is [hashtable]) -or -not $cmb.Tag[$sel]) {
@@ -136,14 +136,14 @@ function global:OnRunJob {
 }
 
 function global:OnOpenSettings {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $w = New-FormFromJson -JsonPath (Join-Path $global:FormsDir 'settings.json') -HandlersDir $global:FormsDir
     $w.Owner = $Form
     [void]$w.ShowDialog()
 }
 
 function global:OnOpenLog {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $w = New-FormFromJson -JsonPath (Join-Path $global:FormsDir 'log.json') -HandlersDir $global:FormsDir
     $w.Owner = $Form
     [void]$w.ShowDialog()

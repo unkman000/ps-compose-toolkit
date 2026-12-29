@@ -28,7 +28,7 @@ function global:Get-DataRefresh {
 }
 
 function global:OnDataRefresh {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     try { Get-DataRefresh -Form $Form -Controls $Controls }
     catch { [System.Windows.MessageBox]::Show("データ取得エラー:`n$_", "Error") }
 }
@@ -41,7 +41,7 @@ function global:Get-SelectedDataId {
 }
 
 function global:OnDataClose {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $Form.Close()
 }
 
@@ -186,7 +186,7 @@ function global:New-DataRowDialog {
 }
 
 function global:OnDataAdd {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $fields = $Form.Tag.Data.Fields
     $values = New-DataRowDialog -Owner $Form -Title "追加 - $($Form.Tag.Data.Table)" -Fields $fields -Values $null -Connection $global:Cn
     if (-not $values) { return }
@@ -204,7 +204,7 @@ function global:OnDataAdd {
 }
 
 function global:OnDataEdit {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $id = Get-SelectedDataId $Controls
     if ($null -eq $id) { [System.Windows.MessageBox]::Show('編集する行を選択してください', 'Info'); return }
     $table = $Form.Tag.Data.Table
@@ -233,7 +233,7 @@ function global:OnDataEdit {
 }
 
 function global:OnDataDelete {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $id = Get-SelectedDataId $Controls
     if ($null -eq $id) { [System.Windows.MessageBox]::Show('削除する行を選択してください', 'Info'); return }
     $table = $Form.Tag.Data.Table
