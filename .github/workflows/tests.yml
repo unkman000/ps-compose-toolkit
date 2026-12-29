@@ -59,8 +59,7 @@ jobs:
 
   gui-spike:
     runs-on: windows-latest
-    # spike: ランナーの GUI セッションで UIA が機能するかの実証。結果を記録してから必須化/削除を判断する。
-    continue-on-error: true
+    # 初回 spike(run 52513372820)で「ランナー GUI セッション上の UIA 動作+check-gui ALL PASS」を確認済みのため必須ジョブ。
     steps:
       - uses: actions/checkout@v4
 
@@ -74,6 +73,16 @@ jobs:
           $proc = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "ACE install failed: $($proc.ExitCode)" }
           if (-not (Test-Path 'HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0')) { throw 'ACE OLEDB.16.0 provider not registered' }
+
+      - name: Seed customer rows (headless ETL via shipped shim)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\_fixture-etl.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'fixture generation failed' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File apps\sample\scripts\import.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'seed import failed' }
+          if (!(Test-Path data\data.accdb)) { throw 'data.accdb not created by seed' }
 
       - name: Launch WPF app (dev.cmd equivalent)
         shell: pwsh
