@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ### Added
 
+- RPA/UiA 実証: `tools/uia-inspect.ps1`(コントロールツリー ダンプ)+ `apps/rpa-demo`(外部アプリ自動操作のサンプルアプリ、メモ帳への書き込み/読み返しを実証)。採否判断材料は `results/uia-rpa-spike.json`
 - CI: GitHub Actions(windows-latest)でヘッドレス検証7種+pack+apply.ps1 -DryRun を自動化(`.github/workflows/tests.yml`)。GUI のランナー実行は spike ジョブで実証中
 - `tests/check-contracts.ps1`: spec↔code 束縛チェッカー(app.json 宣言と actions 実装・job 実行手段・ジョブタイトルユニーク(コンボ衝突)・forms/handlers の整合性を検証、ネガティブテスト付き)。AEL 不採用時に決めた契約チェッカー代替の本体。CI の headless チェックに追加済み
 

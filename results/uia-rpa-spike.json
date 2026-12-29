@@ -1,0 +1,41 @@
+{
+  "spike": "RPA/UiA 実証(外部アプリ自動操作)",
+  "date": "2026-12-30",
+  "deliverables": [
+    "tools/uia-inspect.ps1 — 対象ウィンドウのコントロールツリー(ControlType/AutomationId/Name/パターン)をダンプする作成補助ツール",
+    "apps/rpa-demo — ガイドの app.json 契約に従うサンプルアプリ(メモ帳を起動→UIA ValuePattern で書き込み→読み返し一致→後片付け)"
+  ],
+  "procedure_results": [
+    {
+      "step": "uia-inspect で実機のメモ帳を調査",
+      "result": "pass",
+      "details": "Win11 新メモ帳: 編集領域=Document(name=テキスト エディター, ValuePattern+TextPattern)。ロケール非依存にするため ControlType での探索を採用"
+    },
+    {
+      "step": "headless 実行(Invoke-Workflow 経由)×3 連続",
+      "result": "pass",
+      "details": "3/3 成功。所要 1.5-1.6 秒/回。「RPA OK (メモ帳 55 文字を書き込み・読み返し一致)」。T_Log に記録"
+    },
+    {
+      "step": "pack で配布物に同梱",
+      "result": "pass",
+      "details": "MyApp_0.1.1.zip 33→36 エントリ(apps/rpa-demo の app.json+Action を同梱)"
+    },
+    {
+      "step": "契約チェッカーで新アプリを検証",
+      "result": "pass",
+      "details": "check-contracts が新アプリの app.json↔Action 実装を自動検査(check-apps/check-workflow も全 PASS)"
+    }
+  ],
+  "learnings": [
+    "Win11 のメモ帳は MSIX アプリ: Start-Process の戻り pid とウィンドウ保持 pid が異なる。pid ベース探索は使えず、「既存を全終了→起動→クラス名(class=Notepad)で UIA 探索」が定石",
+    "UIA の if 条件/ハッシュテーブル値は PipelineAst で包まれている(実装時の AST 処理の学習は tests/check-contracts.ps1 側の学習と共通)",
+    "編集領域の特定は Name(ロケール依存)ではなく ControlType(Document/Edit)+ValuePattern で行うのがロケール非依存",
+    "所要約 1.5 秒/回(起動含む)。画面は必要(ロック中でも UIA 読取は可という以前の実測あり)"
+  ],
+  "decision": "採用候補として継続: 実測が安定しているため、次段(0.3.0 候補)で UiA ヘルパーを modules/ 化+ガイド節を追加するかを判断する。本 spike の helper は apps/rpa-demo 内に留め(先行モジュール化しない)、消費者が増えた時点で昇格",
+  "not_verified": [
+    "GitHub ランナー(windows-latest)での実行(notepad は存在するが、spike は CI ゲートに入れていない)",
+    "クラシック notepad(Server 2022 相当)での Document/Edit 分岐の実走"
+  ]
+}
