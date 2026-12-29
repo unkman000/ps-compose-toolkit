@@ -223,6 +223,7 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     $verdict = if ($samples.Count -lt 5) { 'watchdog failure - no conclusion (samples insufficient)' }
                elseif ($totalMs -eq 0) { 'no samples' }
                elseif ($tlogOk -ge 0 -and $tlogOk -lt $Rows) { ("job did not import all rows (ok=" + $tlogOk + ") - inconclusive") }
+               elseif ($totalMs -lt $sw.ElapsedMilliseconds - 30000) { ("partial observation (watchdog 600s cap ended before the job finished) - inconclusive") }
                elseif ($hungMs -gt $totalMs * 0.5) { 'UI freeze dominates - 非同期化の価値が高い' }
                elseif ($hungMs -gt 0) { 'UI freeze detected - 体感に影響' }
                else { 'UI stayed responsive (detection limit: stalls under 2s are not counted)' }
