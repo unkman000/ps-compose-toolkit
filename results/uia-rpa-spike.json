@@ -14,7 +14,7 @@
     {
       "step": "headless 実行(Invoke-Workflow 経由)×3 連続",
       "result": "pass",
-      "details": "3/3 成功。所要 1.5-1.6 秒/回。「RPA OK (メモ帳 55 文字を書き込み・読み返し一致)」。T_Log に記録"
+      "details": "3/3 成功。所要 1.2-1.7 秒/回。「RPA OK (メモ帳 48 文字を書き込み・読み返し一致。ウィンドウはクリーンに閉じました)」。T_Log に記録(安全設計 v4: マーカータイトル+WindowPattern クリーンクローズ)"
     },
     {
       "step": "pack で配布物に同梱",

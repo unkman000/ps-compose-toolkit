@@ -75,6 +75,9 @@ function global:Invoke-NotepadRpa {
         $vp.SetValue($original)
         $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
         Start-Sleep -Milliseconds 500
+        # 閉じ残りがあれば成功と返さない(呼び出し元に実態を伝える)
+        $left = @(Get-RpaWindowByTitle -Needle $marker)
+        if ($left.Count -gt 0) { throw 'notepad window did not close cleanly - left open for manual handling' }
         $msg = "RPA OK (メモ帳 {0} 文字を書き込み・読み返し一致。ウィンドウはクリーンに閉じました)" -f $new.Length
     }
     finally {
