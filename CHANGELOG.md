@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- テスト整備: `tests/probe-*.ps1`(5ファイル)と `tests/screenshot.ps1`(デバッグ用残骸)を削除
+- `check-apps.ps1` / `check-workflow.ps1` が `data/in/customers.csv` を欠落時のみ自己生成するように変更(公開リポジトリはサンプルデータ非同梱の方針のため、新規 clone でもテストが完走する)
+
+### Fixed
+
+- `tests/check-workflow.ps1` の空 catch ブロックを解消(Issue #49、後片付け失敗時に Write-Warning)
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed

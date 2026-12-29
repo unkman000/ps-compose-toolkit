@@ -9,6 +9,14 @@ foreach ($m in 'AppLoader', 'AccessDb', 'FileIo', 'Logger', 'SqlLoader', 'Workfl
 }
 $global:BaseDir = $root
 
+# --- ETL入力フィクスチャ: 公開リポジトリはサンプルデータ非同梱の方針のため、欠落時のみ自己生成する ---
+# 4行 = 有効2(山田太郎/鈴木花子) + 不正2(佐藤一郎=Amount非数値、空Name)。BOM無しUTF-8(実データと同一形式)
+$fixtureCsv = Join-Path $root 'data\in\customers.csv'
+if (!(Test-Path -LiteralPath $fixtureCsv)) {
+    New-Item -ItemType Directory -Path (Split-Path $fixtureCsv -Parent) -Force | Out-Null
+    [IO.File]::WriteAllLines($fixtureCsv, @('Name,Amount', '山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999'))
+}
+
 # --- 1) 捨てDB + Sync-Workflows (app.json → マスタ) ---
 # 出力先もテンポラリに隔離 (リポジトリ内 data/out/ には触らない: レビュー指摘)
 $tmpDb  = Join-Path ([IO.Path]::GetTempPath()) ("wf_check_"     + [guid]::NewGuid().ToString('N') + '.accdb')
@@ -102,7 +110,7 @@ if (-not $err2 -or $err2 -notmatch 'no active steps') { throw "empty workflow di
 } finally {
     # --- 後片付け (失敗時も必ず実施: レビュー指摘) ---
     # ACEの接続プールがファイルハンドルを掴むため、プール解放してから削除(リトライ付き)
-    if ($global:Cn) { try { $global:Cn.Close(); $global:Cn.Dispose() } catch {}; $global:Cn = $null }
+    if ($global:Cn) { try { $global:Cn.Close(); $global:Cn.Dispose() } catch { Write-Warning ("cn dispose failed: " + $_.Exception.Message) }; $global:Cn = $null }
     [System.Data.OleDb.OleDbConnection]::ReleaseObjectPool()
     [GC]::Collect(); [GC]::WaitForPendingFinalizers(); Start-Sleep -Milliseconds 300
     foreach ($f in @($tmpDb, $tmpOut)) {
