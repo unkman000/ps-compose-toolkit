@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
+
+v0.2.0 は「検証の自動化」と「自動操作の実証」をまとめたマイナーリリースです。
 
 ### Added
 
