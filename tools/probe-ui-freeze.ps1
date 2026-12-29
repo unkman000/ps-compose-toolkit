@@ -33,7 +33,11 @@ for ($i = 1; $i -le $InvalidRows; $i++) { $lines.Add(('不正顧客{0},abc' -f $
 [IO.File]::WriteAllLines($inCsv, $lines)
 Write-Host ("fixture: " + ($Rows + $InvalidRows) + " rows")
 
-# 1) アプリを起動。DB は一時パスに新規初期化し、実データには触れない(data.accdb は同梱されないためコピーもしない)
+# 1) リソース変数を先に初期化(起動途中で失敗しても finally で後片付けできるように)
+$app = $null; $wd = $null; $wdScript = $null; $probeDb = $null
+$inBak = $null
+
+# 2) アプリを起動。DB は一時パスに新規初期化し、実データには触れない(data.accdb は同梱されないためコピーもしない)
 $probeDb = Join-Path $env:TEMP ('ui-freeze-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.accdb')
 foreach ($m in 'AccessDb','SqlLoader','FolderPicker','WpfBuilder','WorkflowRunner','FileIo','Logger','AppLoader') {
     Import-Module (Join-Path $repo "framework\scripts\modules\$m.psm1") -Force -Global
@@ -41,22 +45,26 @@ foreach ($m in 'AccessDb','SqlLoader','FolderPicker','WpfBuilder','WorkflowRunne
 Initialize-Store -DbPath $probeDb -AppJson @() | Out-Null
 $appLog = Join-Path $env:TEMP ('ui-freeze-app-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.log')
 $app = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File',
-    (Join-Path $repo 'framework\scripts\main.ps1'),
-    '-DbPath', $probeDb, '-SqlDir', (Join-Path $repo 'framework\sql'),
-    '-FormsDir', (Join-Path $repo 'framework\forms'),
-    '-ConfigPath', (Join-Path $repo 'framework\config\app.config.json'),
-    '-BaseDir', $repo) -PassThru -RedirectStandardOutput $appLog -RedirectStandardError ($appLog + '.err')
+    ('"{0}"' -f (Join-Path $repo 'framework\scripts\main.ps1')),
+    '-DbPath', ('"{0}"' -f $probeDb), '-SqlDir', ('"{0}"' -f (Join-Path $repo 'framework\sql')),
+    '-FormsDir', ('"{0}"' -f (Join-Path $repo 'framework\forms')),
+    '-ConfigPath', ('"{0}"' -f (Join-Path $repo 'framework\config\app.config.json')),
+    '-BaseDir', ('"{0}"' -f $repo)) -PassThru -RedirectStandardOutput $appLog -RedirectStandardError ($appLog + '.err')
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $win = $null
 $deadline = (Get-Date).AddSeconds(30)
+# タイトル一致 + 自分が起動した pid で限定(既存の「業務メニュー」ウィンドウを誤って使わない)
+$pidCond = New-Object System.Windows.Automation.AndCondition(
+    (New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty, '業務メニュー (WPF)')),
+    (New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)))
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
-    $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children,
-        (New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::NameProperty, '業務メニュー (WPF)')))
+    $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $pidCond)
     if ($win) { break }
 }
-if (-not $win) { throw 'menu window not found in 30s' }
+if (-not $win) { throw ("menu window not found in 30s (pid=" + $app.Id + ")") }
 $hwnd = [IntPtr]$win.Current.NativeWindowHandle
 Write-Host ("menu window: " + $win.Current.Name + " hwnd=" + $hwnd)
 
@@ -82,20 +90,29 @@ try {
     if (-not $target) { throw 'job item 顧客CSV取込 not found' }
     # UIA SelectionItem は WPF ComboBox で選択が定着しない事がある(実測)ため、
     # 人の操作と同じキーボード操作(展開→↓↓→Enter)で選ぶ。項目順: 挨拶(0)/RPA実証(1)/顧客CSV取込(2)
-    $cbo.SetFocus()
-    Start-Sleep -Milliseconds 300
-    $exp.Expand(); Start-Sleep -Milliseconds 800
+    # キー入力はフォーカス競合で不定期に失敗する(実測)ため、3 回までリトライする
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{DOWN}{ENTER}')
-    Start-Sleep -Milliseconds 800
-    # collapse 後に新しいツリーから選択結果を検証(古い要素のキャッシュ値を避ける)
-    $hit2 = $null
-    foreach ($it in $cbo.FindAll([System.Windows.Automation.TreeScope]::Descendants, $liCond)) {
-        if ($it.Current.Name -eq '顧客CSV取込') { $hit2 = $it; break }
+    $selected = $false
+    for ($attempt = 1; $attempt -le 3 -and -not $selected; $attempt++) {
+        try { $exp.Collapse() } catch { }
+        Start-Sleep -Milliseconds 300
+        [void]$cbo.SetFocus()
+        Start-Sleep -Milliseconds 300
+        $exp.Expand(); Start-Sleep -Milliseconds 800
+        [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{DOWN}{ENTER}')
+        Start-Sleep -Milliseconds 800
+        # 新しいツリーから選択結果を検証(古い要素のキャッシュ値を避ける)
+        foreach ($it in $cbo.FindAll([System.Windows.Automation.TreeScope]::Descendants, $liCond)) {
+            if ($it.Current.Name -eq '顧客CSV取込') {
+                if ($it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) {
+                    $selected = $true
+                }
+                break
+            }
+        }
+        Write-Host ("selection attempt " + $attempt + ": " + $(if ($selected) { 'ok' } else { 'retry' }))
     }
-    if (-not $hit2) { throw 'job item lost after keyboard selection' }
-    $selPat = $hit2.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-    if (-not $selPat.Current.IsSelected) { throw 'keyboard selection did not stick' }
+    if (-not $selected) { throw 'job selection failed after 3 attempts (keyboard)' }
     Write-Host 'job selected: 顧客CSV取込'
 
     # 3) ウォッチドッグ起動(独立プロセスで 500ms 間隔に応答性を CSV 記録)
@@ -118,8 +135,18 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
 "@
     $wdScript = Join-Path $env:TEMP ('ui-freeze-wd-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
     [IO.File]::WriteAllText($wdScript, $wdCmd)
-    $wd = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $wdScript) -PassThru -WindowStyle Hidden
+    $wd = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $wdScript)) -PassThru -WindowStyle Hidden
     Write-Host ("watchdog started pid=" + $wd.Id + " file=" + $wdFile)
+
+    # 3.5) ウォッチドッグの最初のサンプルを待つ(準備完了前のジョブ開始で観測漏れするのを防ぐ)
+    $wdReady = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $wdReady) {
+        Start-Sleep -Milliseconds 300
+        $n = 0
+        try { $n = @([IO.File]::ReadAllLines($wdFile) | Where-Object { $_ -match '^\d+,[01]$' }).Count } catch { }
+        if ($n -ge 1) { break }
+    }
+    Write-Host ("watchdog ready (samples=" + $n + ")")
 
     # 4) ジョブ実行(UIA Invoke は完了までブロックする=それ自体が固まり時間の一部として観測される)
     $btn = Find-Aid $win 'btnRun'
@@ -166,11 +193,12 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     }
     if ($curHang -gt 0) { $intervals++ }
     Write-Host ('observed: ' + $totalMs + ' ms, hung ' + $hungMs + ' ms (' + [Math]::Round($hungMs * 100.0 / [Math]::Max(1, $totalMs), 1) + '%), max hang ' + $maxHang + ' ms, intervals ' + $intervals)
+    # 検出限界: SendMessageTimeout のタイムアウト 2 秒未満の停止は hung として検出されない
     $verdict = if ($samples.Count -lt 5) { 'watchdog failure - no conclusion (samples insufficient)' }
                elseif ($totalMs -eq 0) { 'no samples' }
                elseif ($hungMs -gt $totalMs * 0.5) { 'UI freeze dominates - 非同期化の価値が高い' }
                elseif ($hungMs -gt 0) { 'UI freeze detected - 体感に影響' }
-               else { 'UI stayed responsive' }
+               else { 'UI stayed responsive (detection limit: stalls under 2s are not counted)' }
     Write-Host ('verdict: ' + $verdict)
 
     $outJson = Join-Path $env:TEMP 'ui-freeze-last.json'
@@ -187,7 +215,7 @@ finally {
     }
     Start-Sleep -Milliseconds 800
     [System.Data.OleDb.OleDbConnection]::ReleaseObjectPool()
-    Remove-Item -LiteralPath $probeDb -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $wdScript -Force -ErrorAction SilentlyContinue
+    if ($probeDb) { Remove-Item -LiteralPath $probeDb -Force -ErrorAction SilentlyContinue }
+    if ($wdScript) { Remove-Item -LiteralPath $wdScript -Force -ErrorAction SilentlyContinue }
     if ($inBak) { Move-Item -LiteralPath $inBak -Destination $inCsv -Force } else { Remove-Item -LiteralPath $inCsv -Force -ErrorAction SilentlyContinue }
 }
