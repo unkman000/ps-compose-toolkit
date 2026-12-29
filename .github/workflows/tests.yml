@@ -1,5 +1,5 @@
 # CI: クリーン Windows 環境でのテスト + 配布検証 (ロードマップ 7a / 別環境検証の第一弾)
-# - headless: チェック6種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
+# - headless: チェック7種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
 # - gui-spike: ランナーの GUI セッションで WPF アプリ + UIA テストが動くかの実証(結果を記録してから必須化を判断)
 name: tests
 
@@ -28,11 +28,11 @@ jobs:
           if (-not (Test-Path 'HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0')) { throw 'ACE OLEDB.16.0 provider not registered' }
           Write-Host 'ACE OLEDB.16.0 registered.'
 
-      - name: Run headless checks (6)
+      - name: Run headless checks (7)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($t in 'access','apps','fileio','logger','parse','workflow') {
+          foreach ($t in 'access','apps','contracts','fileio','logger','parse','workflow') {
             Write-Host "=== check-$t ==="
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-$t.ps1"
             if ($LASTEXITCODE -ne 0) { throw "check-$t failed (exit $LASTEXITCODE)" }

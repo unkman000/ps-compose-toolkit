@@ -16,8 +16,9 @@ function Get-GlobalFunctionNames {
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
     foreach ($fn in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        # dot-source 時点で定義済みになるのはファイル直下の宣言だけ(関数内・if 等のブロック内は実行されるまで未定義)
         # `function global:X` は AST 上 Name='global:X' / IsGlobal=false になるため、プレフィックス剥きで判定
-        if ($fn.Name -like 'global:*') { [void]$names.Add($fn.Name.Substring(7)) }
+        if ($fn.Name -like 'global:*' -and $fn.Parent -eq $ast) { [void]$names.Add($fn.Name.Substring(7)) }
     }
     return $names
 }
@@ -35,6 +36,7 @@ function Test-Contracts {
     $globalWf = @{}      # workflowId -> 定義 app (全 app 共通スコープ・同 ID はマージで後勝ち上書き)
     $appData = @()       # pass 2 用 (Name, App)
     $actionFiles = @()   # @{File=...; Functions=HashSet(global 関数名)}
+    $fnOwners = @{}      # global 関数名 -> 定義ファイル(dot-source は後勝ち上書き)
 
     # pass 1: 全 app をパースし、横断スコープ(グローバル workflow/tables/titles)を構築
     foreach ($dir in $appDirs) {
@@ -73,36 +75,46 @@ function Test-Contracts {
             }
         }
 
-        $jobs = @(); if ($app.PSObject.Properties['jobs']) { $jobs = @($app.jobs) }
-        foreach ($j in $jobs) {
-            $hasWf = $j.PSObject.Properties['workflowId'] -and $j.workflowId
-            $hasScript = $j.PSObject.Properties['script'] -and $j.script
-            if (-not $hasWf -and -not $hasScript) {
-                $errs += "job '$($j.name)' (app '$($name)'): neither workflowId nor script (UI がスキップする)"
-                continue
-            }
-            if ($hasWf -and !$globalWf.ContainsKey([string]$j.workflowId)) {
-                $errs += "job '$($j.name)' (app '$($name)'): workflowId '$($j.workflowId)' not found in any app"
-            }
-            if ($hasScript -and !(Test-Path -LiteralPath (Join-Path $dir.FullName $j.script) -PathType Leaf)) {
-                $errs += "job '$($j.name)' (app '$($name)'): script not found or not a file: $($j.script)"
-            }
-            $title = if ($j.PSObject.Properties['title'] -and $j.title) { [string]$j.title } else { [string]$j.name }
-            if ($titles.ContainsKey($title)) {
-                $errs += "duplicate job title '$title' (UI コンボで後勝ち上書き): app '$($titles[$title])' vs '$($name)'"
-            }
-            $titles[$title] = $name
-        }
-
         $actDir = Join-Path $dir.FullName 'scripts\actions'
         if (Test-Path -LiteralPath $actDir) {
             foreach ($f in Get-ChildItem -LiteralPath $actDir -Filter '*.ps1') {
                 # @() で包まないと HashSet の展開で空集合が $null になる
-                $actionFiles += @{ File = $f.FullName; Functions = @(Get-GlobalFunctionNames $f.FullName) }
+                $fns = @(Get-GlobalFunctionNames $f.FullName)
+                foreach ($fn in $fns) {
+                    if ($fnOwners.ContainsKey($fn) -and $fnOwners[$fn] -ne $f.FullName) {
+                        $errs += "duplicate global action '$fn' ($($fnOwners[$fn]) / $($f.FullName)) - dot-source が後勝ちで上書きする"
+                    }
+                    $fnOwners[$fn] = $f.FullName
+                }
+                $actionFiles += @{ File = $f.FullName; Functions = $fns }
             }
         }
 
-        $appData += @{ Name = $name; App = $app }
+        $appData += @{ Name = $name; Dir = $dir.FullName; App = $app }
+    }
+
+    # pass 1.5: jobs。全 app の workflow 収集後に解決する(先行 app が後続 app の workflow を参照できる: Get-MergedWorkflows)
+    foreach ($d in $appData) {
+        $jobs = @(); if ($d.App.PSObject.Properties['jobs']) { $jobs = @($d.App.jobs) }
+        foreach ($j in $jobs) {
+            $hasWf = $j.PSObject.Properties['workflowId'] -and $j.workflowId
+            $hasScript = $j.PSObject.Properties['script'] -and $j.script
+            if (-not $hasWf -and -not $hasScript) {
+                $errs += "job '$($j.name)' (app '$($d.Name)'): neither workflowId nor script (UI がスキップする)"
+                continue
+            }
+            if ($hasWf -and !$globalWf.ContainsKey([string]$j.workflowId)) {
+                $errs += "job '$($j.name)' (app '$($d.Name)'): workflowId '$($j.workflowId)' not found in any app"
+            }
+            if ($hasScript -and !(Test-Path -LiteralPath (Join-Path $d.Dir $j.script) -PathType Leaf)) {
+                $errs += "job '$($j.name)' (app '$($d.Name)'): script not found or not a file: $($j.script)"
+            }
+            $title = if ($j.PSObject.Properties['title'] -and $j.title) { [string]$j.title } else { [string]$j.name }
+            if ($titles.ContainsKey($title)) {
+                $errs += "duplicate job title '$title' (UI コンボで後勝ち上書き): app '$($titles[$title])' vs '$($d.Name)'"
+            }
+            $titles[$title] = $d.Name
+        }
     }
 
     # pass 2: 宣言された step action の実装を検査
@@ -182,25 +194,29 @@ Write-Output ("contracts OK: " + $r.Warnings.Count + " warning(s)")
 $tmp = Join-Path $env:TEMP ("contract-neg-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
     $ok = Join-Path $tmp 'okapp'; New-Item -ItemType Directory -Path (Join-Path $ok 'scripts\actions') -Force | Out-Null
-    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"}]}' |
+    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"},{"name":"j5","workflowId":"wfx"}]}' |
         Set-Content -LiteralPath (Join-Path $ok 'app.json') -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
 
-    $bad = Join-Path $tmp 'badapp'; New-Item -ItemType Directory -Path $bad -Force | Out-Null
-    '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
+    $bad = Join-Path $tmp 'badapp'; New-Item -ItemType Directory -Path (Join-Path $bad 'scripts\actions') -Force | Out-Null
+    '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]},{"id":"wfx","name":"x","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
         Set-Content -LiteralPath (Join-Path $bad 'app.json') -Encoding UTF8
+    # 別 app と同名の global 関数(dot-source の後勝ちで okapp 側の定義が置き換わる)
+    Set-Content -LiteralPath (Join-Path $bad 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
 
     $n = Test-Contracts -AppsDir $tmp
     $all = ($n.Errors -join ' | ')
     foreach ($expect in @('app name mismatch', 'defined in multiple apps', 'steps not ordered',
                           "action 'Missing'", "workflowId 'nope' not found",
                           'script not found or not a file', 'neither workflowId nor script',
-                          'duplicate job title')) {
+                          'duplicate job title', 'duplicate global action')) {
         if ($all -notmatch [regex]::Escape($expect)) { throw ("negative test: expected finding not raised: " + $expect) }
     }
     # 正常系(誤拒否ガード): name 省略・order 省略はエラーにならない
     $okErrs = ($n.Errors | Where-Object { $_ -match 'okapp' }) -join ' | '
     if ($okErrs -match 'mismatch|not ordered') { throw ("negative test: false positive on okapp: " + $okErrs) }
+    # 他 app の workflow を参照する job は正当(共通スコープ解決) → 誤検出しない
+    if ($all -match [regex]::Escape("job 'j5'")) { throw 'negative test: cross-app workflowId reference wrongly rejected (j5)' }
     Write-Output ("negative test (apps): " + $n.Errors.Count + " findings detected as designed")
 } finally {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
