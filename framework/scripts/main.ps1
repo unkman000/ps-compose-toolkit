@@ -26,9 +26,9 @@ function global:Write-PsLog([string]$msg) {
     try {
         $line = "{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'), $msg
         Add-Content -LiteralPath $global:PsLogPath -Value $line -Encoding UTF8
-    } catch {}
+    } catch { Write-Verbose ("log write failed: " + $_.Exception.Message) }
 }
-try { Set-Content -LiteralPath $global:PsLogPath -Value '' -Encoding UTF8 } catch {}
+try { Set-Content -LiteralPath $global:PsLogPath -Value '' -Encoding UTF8 } catch { Write-Verbose ("log truncate failed: " + $_.Exception.Message) }
 
 Write-PsLog "=== main.ps1 (WPF) start ==="
 Write-PsLog "PSVersion      = $($PSVersionTable.PSVersion)"
@@ -93,12 +93,12 @@ catch {
         [System.Windows.MessageBox]::Show(
             "main.ps1 error:`n$($_.Exception.Message)`n`nSee main_ps.log",
             "PS Error")
-    } catch {}
+    } catch { Write-Verbose ("messagebox failed: " + $_.Exception.Message) }
     throw
 }
 finally {
     if ($null -ne $global:Cn) {
-        try { $global:Cn.Close() } catch {}
+        try { $global:Cn.Close() } catch { Write-Verbose ("cn close failed: " + $_.Exception.Message) }
     }
     Write-PsLog "=== main.ps1 end ==="
 }

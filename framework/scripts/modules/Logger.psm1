@@ -38,7 +38,7 @@ function Write-AppLog {
             if ($cn -ne $global:Cn) { $cn.Close() }
             return
         } catch {
-            if ($cn -ne $global:Cn) { try { $cn.Close() } catch {} }
+            if ($cn -ne $global:Cn) { try { $cn.Close() } catch { Write-Verbose ("cn close failed: " + $_.Exception.Message) } }
             # fall through to file
         }
     }
@@ -49,7 +49,7 @@ function Write-AppLog {
         if (!(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $line = '{0:yyyy-MM-dd HH:mm:ss} [{1}] {2} {3}' -f $stamp, $Level, $Source, $Message
         Add-Content -LiteralPath (Join-Path $dir ('{0:yyyy-MM-dd}.log' -f $stamp)) -Value $line -Encoding UTF8
-    } catch {}
+    } catch { Write-Verbose ("file log write failed: " + $_.Exception.Message) }
 }
 
 Export-ModuleMember -Function Write-AppLog

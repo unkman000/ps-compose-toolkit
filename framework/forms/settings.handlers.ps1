@@ -1,5 +1,5 @@
 ﻿function global:OnSaveSettings {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     try {
         $config = [ordered]@{}
         foreach ($name in $Controls.Keys) {
@@ -23,7 +23,7 @@
 }
 
 function global:OnCancelSettings {
-    param($Form, $Controls, $Sender, $EventArgs)
+    param($Form, $Controls, $Src, $Ev)
     $Form.DialogResult = $false
     $Form.Close()
 }

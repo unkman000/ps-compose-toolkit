@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- CodeFactor 静的解析指摘の解消(Issue #20〜#46、動作変更なし):
+  - イベントハンドラの自動変数名衝突: `framework/forms/*.handlers.ps1` の `param($Sender, $EventArgs)` を `($Src, $Ev)` にリネーム(宣言のみで未使用)
+  - `WpfBuilder.psm1` のローカル変数 `$input`(自動変数)を `$inpCtrl` にリネーム
+  - 空 catch 8 箇所(`main.ps1`×4、`Logger.psm1`×2、`WpfBuilder.psm1`×2)に `Write-Verbose` 追加
+
 ## [0.1.0] - 2026-12-28
 
 ### 配布経路の整備 (Phase R2/R3)
