@@ -15,10 +15,19 @@ function Get-GlobalFunctionNames {
     $names = New-Object System.Collections.Generic.HashSet[string]
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
-    foreach ($fn in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
-        # dot-source 時点で定義済みになるのはファイル直下の宣言だけ(関数内・if 等のブロック内は実行されるまで未定義)
-        # `function global:X` は AST 上 Name='global:X' / IsGlobal=false になるため、プレフィックス剥きで判定
-        if ($fn.Name -like 'global:*' -and $fn.Parent -eq $ast) { [void]$names.Add($fn.Name.Substring(7)) }
+    # dot-source 時点で定義済みになるのはファイル直下の宣言だけ(関数内・if 等のブロック内は実行されるまで未定義)
+    # → ルートの named block (Begin/Process/End) に直置きの宣言だけを採用する
+    $top = @()
+    foreach ($blk in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) {
+        if ($null -ne $blk) { $top += @($blk.Statements) }
+    }
+    foreach ($st in $top) {
+        if ($st -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { continue }
+        # `function global:X` のみ(AppLoader が dot-source → WorkflowRunner は Get-Command でグローバル解決)
+        # AST の Name は環境により 'global:X' / 'X' の両形式があり得るため、Extent で global 判定してから剥く
+        if ($st.Extent.Text -match '(?i)^\s*function\s+global\s*:') {
+            [void]$names.Add(($st.Name -replace '^global:', ''))
+        }
     }
     return $names
 }
@@ -199,17 +208,19 @@ try {
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
 
     $bad = Join-Path $tmp 'badapp'; New-Item -ItemType Directory -Path (Join-Path $bad 'scripts\actions') -Force | Out-Null
-    '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]},{"id":"wfx","name":"x","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
+    '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]},{"id":"wfx","name":"x","steps":[{"action":"NestedThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
         Set-Content -LiteralPath (Join-Path $bad 'app.json') -Encoding UTF8
     # 別 app と同名の global 関数(dot-source の後勝ちで okapp 側の定義が置き換わる)
     Set-Content -LiteralPath (Join-Path $bad 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
+    # 関数の中に書かれた global 関数(dot-source 時点では未定義 → 実装無し扱いになるべき)
+    Set-Content -LiteralPath (Join-Path $bad 'scripts\actions\NestedFn.ps1') -Value 'function wrapper { function global:NestedThing { } }' -Encoding UTF8
 
     $n = Test-Contracts -AppsDir $tmp
     $all = ($n.Errors -join ' | ')
     foreach ($expect in @('app name mismatch', 'defined in multiple apps', 'steps not ordered',
                           "action 'Missing'", "workflowId 'nope' not found",
                           'script not found or not a file', 'neither workflowId nor script',
-                          'duplicate job title', 'duplicate global action')) {
+                          'duplicate job title', 'duplicate global action', "action 'NestedThing'")) {
         if ($all -notmatch [regex]::Escape($expect)) { throw ("negative test: expected finding not raised: " + $expect) }
     }
     # 正常系(誤拒否ガード): name 省略・order 省略はエラーにならない
