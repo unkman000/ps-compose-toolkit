@@ -7,6 +7,14 @@ foreach ($m in 'AppLoader', 'AccessDb', 'FileIo', 'Logger') {
     Import-Module (Join-Path $root "framework\scripts\modules\$m.psm1") -Force
 }
 
+# --- ETL入力フィクスチャ: 公開リポジトリはサンプルデータ非同梱の方針のため、欠落時のみ自己生成する ---
+# 4行 = 有効2(山田太郎/鈴木花子) + 不正2(佐藤一郎=Amount非数値、空Name)。BOM無しUTF-8(実データと同一形式)
+$fixtureCsv = Join-Path $root 'data\in\customers.csv'
+if (!(Test-Path -LiteralPath $fixtureCsv)) {
+    New-Item -ItemType Directory -Path (Split-Path $fixtureCsv -Parent) -Force | Out-Null
+    [IO.File]::WriteAllLines($fixtureCsv, @('Name,Amount', '山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999'))
+}
+
 # --- AppLoader ---
 $apps = Import-Apps -AppsDir (Join-Path $root 'apps')
 if ($apps.Count -lt 1 -or -not $apps['sample']) { throw 'sample app not loaded' }
