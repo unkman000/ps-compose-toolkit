@@ -1,25 +1,28 @@
 ﻿# apps/rpa-demo/scripts/actions/Invoke-NotepadRpa.ps1
 # Workflow Action: UIA による外部アプリ(メモ帳)自動操作の実証。
-# 目的: 「プラットフォームから外部アプリを操作できる」ことの実測(採否判断は results/uia-rpa-spike.json)。
-# 実装方針: モジュール化はしない(実証フェーズ)。ヘルパーはアクション内のネスト関数とする。
+# 安全設計(CodeRabbit レビュー対応): ユーザーが開いているメモ帳には一切触れない。
+#   - 一時ファイルを作り、それを引数にメモ帳を起動 → ウィンドウタイトルに一意マーカーが付く
+#   - 終了は対象ウィンドウの WindowPattern.Close() のみ(元に戻して未保存状態を解消してから)
+#   - Stop-Process による強制終了は行わない(利用者の未保存編集を守る)
 # 学習(実測): Win11 のメモ帳は MSIX アプリで、起動元プロセスとウィンドウ保持プロセスが異なる。
-#   そのため pid ベースの探索は使えず、「既存を全終了→起動→クラス名でウィンドウを UIA 探索」が定石。
+#   pid ベース探索は使えず、タイトル/クラスでの UIA 探索が定石。
 function global:Invoke-NotepadRpa {
     <#
     .SYNOPSIS
-        メモ帳を起動し、UIA ValuePattern で文字を設定→読み返し→一致確認→後片付け
+        専用の一時ファイルでメモ帳を起動し、UIA ValuePattern で文字設定→読み返し→元に戻してクリーンに閉じる
     .EXAMPLE
         Invoke-NotepadRpa -Context $ctx
     #>
     param([hashtable]$Context = @{})
 
-    # --- ネストヘルパー(UIA 最小セット: 実証に必要な分だけ) ---
-    function Get-RpaNotepadWindow {
-        # クラス名 'Notepad' のトップレベルウィンドウを探す(ロケール非依存)
+    function Get-RpaWindowByTitle([string]$Needle) {
+        # タイトル部分一致でウィンドウを探す(PropertyCondition は完全一致のため列挙して絞り込む)
         $root = [System.Windows.Automation.AutomationElement]::RootElement
-        $cond = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Notepad')
-        return $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+        $hits = @()
+        foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            if ($w.Current.Name -like ("*" + $Needle + "*")) { $hits += $w }
+        }
+        return $hits
     }
     function Get-RpaTextTarget($Window) {
         # 編集領域: 新メモ帳=Document、クラシック=Edit。ロケール非依存にするため ControlType で探す
@@ -37,42 +40,57 @@ function global:Invoke-NotepadRpa {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
 
-    $text = 'RPA spike from ps-compose-toolkit ({0:yyyy-MM-dd HH:mm:ss})' -f (Get-Date)
-    try {
-        # 1) クリーンな起点: 既存メモ帳を全て終了(Win11 メモ帳は既存インスタンスへ委譲するため)
-        Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force
-        Start-Sleep -Milliseconds 800
+    $marker = 'rpa-spike-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $tmpFile = Join-Path $env:TEMP ($marker + '.txt')
+    Set-Content -LiteralPath $tmpFile -Value 'original' -Encoding UTF8   # 起動直後は未保存状態を作らない
+    $win = $null
 
-        # 2) 起動(戻り値の pid はウィンドウ保持と異なるため使わない。ウィンドウは UIA で class 探索)
-        Start-Process -FilePath 'notepad.exe' | Out-Null
+    try {
+        # 1) 一時ファイルを引数にメモ帳を起動 → タイトルにマーカーが付き、他のメモ帳と独立する
+        Start-Process -FilePath 'notepad.exe' -ArgumentList $tmpFile | Out-Null
         $deadline = (Get-Date).AddSeconds(15)
-        $win = $null
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
-            $win = Get-RpaNotepadWindow
-            if ($win) { break }
+            $hits = @(Get-RpaWindowByTitle -Needle $marker)
+            if ($hits.Count -gt 0) { $win = $hits[0]; break }
         }
-        if (-not $win) { throw 'notepad window not found in 15s' }
+        if (-not $win) { throw ("notepad window not found in 15s (marker=" + $marker + ")") }
         Write-Host ("[rpa-demo] window: " + $win.Current.Name + " (pid=" + $win.Current.ProcessId + ")")
 
-        # 3) 編集領域を UIA で特定して ValuePattern で書き込み
+        # 2) 編集領域を UIA で特定して ValuePattern で書き込み
         $target = Get-RpaTextTarget $win
         if (-not $target) { throw 'text target (Document/Edit) not found' }
         $vp = $target.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        $vp.SetValue($text)
+        $original = $vp.Current.Value
+        $new = 'RPA spike from ps-compose-toolkit ({0:HH:mm:ss.fff})' -f (Get-Date)
+        $vp.SetValue($new)
 
-        # 4) 読み返して一致確認(RPA の基本サイクル: 書いて読めること)
+        # 3) 読み返して一致確認(RPA の基本サイクル: 書いて読めること)
         $back = $vp.Current.Value
-        if ($back -ne $text) { throw "value mismatch: wrote '$text' read '$back'" }
-        Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'INFO' -Message ("notepad driven ok: " + $text)
-        Write-Host ("[rpa-demo] wrote+read back: $text")
+        if ($back -ne $new) { throw "value mismatch: wrote '$new' read '$back'" }
+        Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'INFO' -Message ("notepad driven ok: " + $new)
+        Write-Host ("[rpa-demo] wrote+read back: $new")
 
-        $msg = "RPA OK (メモ帳 {0} 文字を書き込み・読み返し一致)" -f $text.Length
+        # 4) 元に戻す(未保存状態を解消)→ ウィンドウだけをクリーンに閉じる(利用者のメモ帳には触れない)
+        $vp.SetValue($original)
+        $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        Start-Sleep -Milliseconds 500
+        $msg = "RPA OK (メモ帳 {0} 文字を書き込み・読み返し一致。ウィンドウはクリーンに閉じました)" -f $new.Length
     }
     finally {
-        # 5) 後片付け: 保存確認ダイアログを出さないよう強制終了(実証用途のため内容は保存しない)
-        Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force
-        Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'INFO' -Message 'notepad cleanup done'
+        # 後片付けは一時ファイルの削除のみ。プロセスの強制終了は行わない(データ損失防止)。
+        # 閉じ損なったウィンドウは警告して残す(利用者が確認・保存できるように)。
+        try {
+            if (Test-Path -LiteralPath $tmpFile) { Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue }
+            if ($win) {
+                $left = @(Get-RpaWindowByTitle -Needle $marker)
+                if ($left.Count -gt 0) {
+                    Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'WARN' -Message 'notepad window remained open - close manually if needed'
+                }
+            }
+        } catch {
+            Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'WARN' -Message ("cleanup issue: " + $_.Exception.Message)
+        }
     }
 
     $msg
