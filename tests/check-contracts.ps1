@@ -1,14 +1,26 @@
 ﻿# check-contracts.ps1 - spec↔code 束縛チェッカー (AEL 不採用時に決めた「契約チェッカー代替」の本体)
-# 読み取り専用・DB 不要。apps/*/app.json の宣言とコード実装のズレを検出する:
-#   1. app 名 ≡ ディレクトリ名 / workflow id 重複 / steps 並列 1..N / step action 必須
-#   2. 各 step の action に実装が存在する(ランタイム同様の横方向解決: scripts/actions/<Action>.ps1)
-#   3. job は workflowId または script を持つ(無いと UI がサイレントスキップ) / workflowId 解決 / script ファイル存在
-#   4. job title のアプリ横断ユニーク(コンボは後勝ち上書きでジョブを隠す)
-#   5. tables: lookup 先テーブルが全 app 合体で存在
-#   6. forms/*.json の handlersScript 存在 / *.handlers.ps1 は json または forms コードから参照される
+# 読み取り専用・DB 不要。apps/*/app.json の宣言とコード実装のズレを検出する。
+# 仕様根拠(ランタイムの実挙動に合わせる):
+#   - name 省略時はディレクトリ名補完 (new-application-guide.md / AppLoader.psm1:26)
+#   - workflow は全 app 共通スコープでマージ、同 ID は後勝ち上書き (AppLoader.psm1:69-80)
+#   - step order 省略時は配列位置(1始まり) (AppLoader.psm1:113-116)
+#   - action は dot-source 後の Get-Command で解決 → global 関数定義が必要
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot -Parent
+
+function Get-GlobalFunctionNames {
+    # ファイルが定義する global 関数名の集合(実行せず AST で検査)
+    param([string]$Path)
+    $names = New-Object System.Collections.Generic.HashSet[string]
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    foreach ($fn in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        # `function global:X` は AST 上 Name='global:X' / IsGlobal=false になるため、プレフィックス剥きで判定
+        if ($fn.Name -like 'global:*') { [void]$names.Add($fn.Name.Substring(7)) }
+    }
+    return $names
+}
 
 function Test-Contracts {
     param([string]$AppsDir, [string]$FormsDir)
@@ -19,34 +31,45 @@ function Test-Contracts {
     if ($appDirs.Count -eq 0) { throw "no apps under: $AppsDir" }
 
     $titles = @{}
-    $actions = @{}          # ActionName -> implementing file
-    $referencedActions = New-Object System.Collections.Generic.HashSet[string]
     $mergedTables = @{}
+    $globalWf = @{}      # workflowId -> 定義 app (全 app 共通スコープ・同 ID はマージで後勝ち上書き)
+    $appData = @()       # pass 2 用 (Name, App)
+    $actionFiles = @()   # @{File=...; Functions=HashSet(global 関数名)}
 
+    # pass 1: 全 app をパースし、横断スコープ(グローバル workflow/tables/titles)を構築
     foreach ($dir in $appDirs) {
         $json = Join-Path $dir.FullName 'app.json'
         if (!(Test-Path -LiteralPath $json)) { $errs += "app.json missing: $($dir.Name)"; continue }
         $app = Get-Content -LiteralPath $json -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($app.name -ne $dir.Name) { $errs += "app name mismatch: app.json '$($app.name)' vs dir '$($dir.Name)'" }
 
-        if ($app.PSObject.Properties['tables']) {
-            foreach ($t in @($app.tables.PSObject.Properties)) { $mergedTables[$t.Name] = $dir.Name }
+        # name 省略時はディレクトリ名補完(ガイド/ランタイム規約)。明示された不一致のみエラー。
+        $name = $dir.Name
+        if ($app.PSObject.Properties['name'] -and $app.name) {
+            if ([string]$app.name -ne $dir.Name) { $errs += "app name mismatch: app.json '$($app.name)' vs dir '$($dir.Name)'" }
+            $name = [string]$app.name
         }
 
-        $wfIds = @()
+        if ($app.PSObject.Properties['tables']) {
+            foreach ($t in @($app.tables.PSObject.Properties)) { $mergedTables[$t.Name] = $name }
+        }
+
         $workflows = @(); if ($app.PSObject.Properties['workflows']) { $workflows = @($app.workflows) }
         foreach ($wf in $workflows) {
-            if (-not $wf.id) { $errs += "app '$($app.name)': workflow without id"; continue }
-            if ($wfIds -contains $wf.id) { $errs += "app '$($app.name)': duplicate workflow id '$($wf.id)'" }
-            $wfIds += $wf.id
-            $orders = @(@($wf.steps) | ForEach-Object { [int]$_.order })
-            # 宣言順が 1..N そのものであること(Sort では並列崩れ [2,1] を見逃す)
-            if (($orders -join ',') -ne ((1..$orders.Count) -join ',')) {
-                $errs += "workflow '$($wf.id)' (app '$($app.name)'): steps not ordered 1..N ($($orders -join ','))"
+            if (-not $wf.id) { $errs += "app '$($name)': workflow without id"; continue }
+            if ($globalWf.ContainsKey([string]$wf.id)) {
+                $errs += "workflow id '$($wf.id)' defined in multiple apps ('$($globalWf[[string]$wf.id])' and '$($name)') - マージで後勝ち上書きされる"
+            } else {
+                $globalWf[[string]$wf.id] = $name
             }
+            # order 省略時は配列位置(1始まり)。明示された [2,1] の並列崩れは引き続きエラー。
+            $orders = @(); $i = 0
             foreach ($st in @($wf.steps)) {
-                if (-not $st.action) { $errs += "workflow '$($wf.id)' (app '$($app.name)'): step $($st.order) has no action"; continue }
-                [void]$referencedActions.Add([string]$st.action)
+                $i++
+                if ($st.PSObject.Properties['order'] -and $st.order) { $orders += [int]$st.order } else { $orders += $i }
+                if (-not $st.action) { $errs += "workflow '$($wf.id)' (app '$($name)'): step $i has no action" }
+            }
+            if (($orders -join ',') -ne ((1..$orders.Count) -join ',')) {
+                $errs += "workflow '$($wf.id)' (app '$($name)'): steps not ordered 1..N ($($orders -join ','))"
             }
         }
 
@@ -55,77 +78,93 @@ function Test-Contracts {
             $hasWf = $j.PSObject.Properties['workflowId'] -and $j.workflowId
             $hasScript = $j.PSObject.Properties['script'] -and $j.script
             if (-not $hasWf -and -not $hasScript) {
-                $errs += "job '$($j.name)' (app '$($app.name)'): neither workflowId nor script (UI がスキップする)"
+                $errs += "job '$($j.name)' (app '$($name)'): neither workflowId nor script (UI がスキップする)"
                 continue
             }
-            if ($hasWf -and ($wfIds -notcontains [string]$j.workflowId)) {
-                $errs += "job '$($j.name)' (app '$($app.name)'): workflowId '$($j.workflowId)' not in workflows"
+            if ($hasWf -and !$globalWf.ContainsKey([string]$j.workflowId)) {
+                $errs += "job '$($j.name)' (app '$($name)'): workflowId '$($j.workflowId)' not found in any app"
             }
-            if ($hasScript -and !(Test-Path -LiteralPath (Join-Path $dir.FullName $j.script))) {
-                $errs += "job '$($j.name)' (app '$($app.name)'): script not found: $($j.script)"
+            if ($hasScript -and !(Test-Path -LiteralPath (Join-Path $dir.FullName $j.script) -PathType Leaf)) {
+                $errs += "job '$($j.name)' (app '$($name)'): script not found or not a file: $($j.script)"
             }
             $title = if ($j.PSObject.Properties['title'] -and $j.title) { [string]$j.title } else { [string]$j.name }
             if ($titles.ContainsKey($title)) {
-                $errs += "duplicate job title '$title' (UI コンボで後勝ち上書き): app '$($titles[$title])' vs '$($app.name)'"
+                $errs += "duplicate job title '$title' (UI コンボで後勝ち上書き): app '$($titles[$title])' vs '$($name)'"
             }
-            $titles[$title] = $app.name
+            $titles[$title] = $name
         }
 
         $actDir = Join-Path $dir.FullName 'scripts\actions'
         if (Test-Path -LiteralPath $actDir) {
             foreach ($f in Get-ChildItem -LiteralPath $actDir -Filter '*.ps1') {
-                $actions[[IO.Path]::GetFileNameWithoutExtension($f.Name)] = $f.FullName
+                # @() で包まないと HashSet の展開で空集合が $null になる
+                $actionFiles += @{ File = $f.FullName; Functions = @(Get-GlobalFunctionNames $f.FullName) }
             }
         }
+
+        $appData += @{ Name = $name; App = $app }
     }
 
-    # 宣言された action の実装存在(横方向解決)
-    foreach ($dir in $appDirs) {
-        $json = Join-Path $dir.FullName 'app.json'
-        if (!(Test-Path -LiteralPath $json)) { continue }
-        $app = Get-Content -LiteralPath $json -Raw -Encoding UTF8 | ConvertFrom-Json
-        $workflows = @(); if ($app.PSObject.Properties['workflows']) { $workflows = @($app.workflows) }
+    # pass 2: 宣言された step action の実装を検査
+    # ランタイムは dot-source 後 Get-Command で解決するため、global 関数定義まで見る
+    # (ファイル名一致だけでは `function global:Unrelated` しか無い実装を通してしまう)
+    $referencedActions = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($d in $appData) {
+        $workflows = @(); if ($d.App.PSObject.Properties['workflows']) { $workflows = @($d.App.workflows) }
         foreach ($wf in $workflows) {
             foreach ($st in @($wf.steps)) {
-                if ($st.action -and !$actions.ContainsKey([string]$st.action)) {
-                    $errs += "action '$($st.action)' (app '$($app.name)' workflow '$($wf.id)'): 実装がない (scripts/actions/<Action>.ps1)"
+                if (-not $st.action) { continue }
+                $an = [string]$st.action
+                [void]$referencedActions.Add($an)
+                $impl = $actionFiles | Where-Object { $_.Functions.Contains($an) } | Select-Object -First 1
+                if (-not $impl) {
+                    $errs += "action '$an' (app '$($d.Name)' workflow '$($wf.id)'): 実装がない (scripts/actions/<Action>.ps1 に function global:$an が必要)"
                 }
             }
         }
     }
-    foreach ($a in $actions.Keys) {
-        if (-not $referencedActions.Contains($a)) { $warns += "orphan action: $a (workflow から未参照)" }
+    $actionNames = @{}; foreach ($af in $actionFiles) { foreach ($fn in $af.Functions) { $actionNames[$fn] = $af.File } }
+    foreach ($fn in $actionNames.Keys) {
+        if (-not $referencedActions.Contains($fn)) { $warns += "orphan action: $fn (workflow から未参照)" }
     }
 
-    # lookup 先テーブル
-    foreach ($dir in $appDirs) {
-        $json = Join-Path $dir.FullName 'app.json'
-        if (!(Test-Path -LiteralPath $json)) { continue }
-        $app = Get-Content -LiteralPath $json -Raw -Encoding UTF8 | ConvertFrom-Json
-        if (-not $app.PSObject.Properties['tables']) { continue }
-        foreach ($t in @($app.tables.PSObject.Properties)) {
+    # lookup 先テーブル(全 app 合体)
+    foreach ($d in $appData) {
+        if (-not $d.App.PSObject.Properties['tables']) { continue }
+        foreach ($t in @($d.App.tables.PSObject.Properties)) {
             foreach ($f in @($t.Value.fields)) {
                 if ($f.type -eq 'lookup' -and $f.table -and !$mergedTables.ContainsKey([string]$f.table)) {
-                    $errs += "lookup target missing: table '$($f.table)' (app '$($app.name)' table '$($t.Name)')"
+                    $errs += "lookup target missing: table '$($f.table)' (app '$($d.Name)' table '$($t.Name)')"
                 }
             }
         }
     }
 
-    # forms ↔ handlers (省略可: ネガティブテストは apps のみを対象にする)
-    if ($FormsDir -and (Test-Path -LiteralPath $FormsDir)) {
+    # forms ↔ handlers。FormsDir を指定したのに存在しない場合は省略せず例外(検査漏れ防止)。
+    if ($PSBoundParameters.ContainsKey('FormsDir')) {
+        if (!(Test-Path -LiteralPath $FormsDir)) { throw "forms dir not found: $FormsDir" }
+        $referencedHandlers = New-Object System.Collections.Generic.HashSet[string]
         foreach ($j in Get-ChildItem -LiteralPath $FormsDir -Filter '*.json') {
             $def = Get-Content -LiteralPath $j.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             $hs = $def.form.handlersScript
-            if ($hs -and !(Test-Path -LiteralPath (Join-Path $FormsDir $hs))) {
-                $errs += "handlers script missing: $hs (referenced by $($j.Name))"
+            if ($hs) { [void]$referencedHandlers.Add([string]$hs) }
+        }
+        # コード側の参照も検査対象: handlersScript = '<file>' の抽出(削除済み参照先を検出)
+        foreach ($f in Get-ChildItem -LiteralPath $FormsDir -Filter '*.ps1') {
+            $raw = Get-Content -LiteralPath $f.FullName -Raw
+            foreach ($m in [regex]::Matches($raw, "handlersScript\s*=\s*'([^']+\.ps1)'")) {
+                [void]$referencedHandlers.Add($m.Groups[1].Value)
             }
         }
-        # 参照元は json + forms コード(handlers 同士の参照もあるため、自分自身だけ除外)
-        $scope = @(Get-ChildItem -LiteralPath $FormsDir -Include '*.json', '*.ps1' -Recurse | Where-Object { $_.FullName -ne $h.FullName })
+        foreach ($hn in $referencedHandlers) {
+            if (!(Test-Path -LiteralPath (Join-Path $FormsDir $hn) -PathType Leaf)) {
+                $errs += "handlers script missing: $hn (参照はあるがファイルが存在しない)"
+            }
+        }
         foreach ($h in Get-ChildItem -LiteralPath $FormsDir -Filter '*.handlers.ps1') {
-            $hit = $scope | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match [regex]::Escape($h.Name) } | Select-Object -First 1
-            if (-not $hit) { $warns += "handler not referenced: $($h.Name) (json/forms コードから見つからない)" }
+            if (-not $referencedHandlers.Contains($h.Name)) {
+                $warns += "handler not referenced: $($h.Name) (json/forms の handlersScript から参照されていない)"
+            }
         }
     }
 
@@ -139,11 +178,11 @@ foreach ($e in $r.Errors) { Write-Host ("ERR: " + $e) }
 if ($r.Errors.Count -gt 0) { throw ("contract drift: " + $r.Errors.Count + " error(s)") }
 Write-Output ("contracts OK: " + $r.Warnings.Count + " warning(s)")
 
-# --- ネガティブテスト: 意図的にズレた app を検出できること(検出力実証) ---
+# --- ネガティブテスト 1: 意図的にズレた app を検出できること(検出力実証) ---
 $tmp = Join-Path $env:TEMP ("contract-neg-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
     $ok = Join-Path $tmp 'okapp'; New-Item -ItemType Directory -Path (Join-Path $ok 'scripts\actions') -Force | Out-Null
-    '{"name":"okapp","title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"order":1,"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"}]}' |
+    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"}]}' |
         Set-Content -LiteralPath (Join-Path $ok 'app.json') -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
 
@@ -153,15 +192,49 @@ try {
 
     $n = Test-Contracts -AppsDir $tmp
     $all = ($n.Errors -join ' | ')
-    foreach ($expect in @('app name mismatch', 'duplicate workflow id', 'steps not ordered',
-                          "action 'Missing'", "workflowId 'nope' not in workflows",
-                          'script not found', 'neither workflowId nor script',
+    foreach ($expect in @('app name mismatch', 'defined in multiple apps', 'steps not ordered',
+                          "action 'Missing'", "workflowId 'nope' not found",
+                          'script not found or not a file', 'neither workflowId nor script',
                           'duplicate job title')) {
         if ($all -notmatch [regex]::Escape($expect)) { throw ("negative test: expected finding not raised: " + $expect) }
     }
-    Write-Output ("negative test: " + $n.Errors.Count + " findings detected as designed")
+    # 正常系(誤拒否ガード): name 省略・order 省略はエラーにならない
+    $okErrs = ($n.Errors | Where-Object { $_ -match 'okapp' }) -join ' | '
+    if ($okErrs -match 'mismatch|not ordered') { throw ("negative test: false positive on okapp: " + $okErrs) }
+    Write-Output ("negative test (apps): " + $n.Errors.Count + " findings detected as designed")
 } finally {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+}
+
+# --- ネガティブテスト 2: forms 検査(参照先欠落/自己参照のみの dead handler/不在ディレクトリ) ---
+$tmp2 = Join-Path $env:TEMP ("contract-forms-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    $fd = Join-Path $tmp2 'forms'; New-Item -ItemType Directory -Path $fd -Force | Out-Null
+    '{"form":{"handlersScript":"good.handlers.ps1"}}' | Set-Content -LiteralPath (Join-Path $fd 'main.json') -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $fd 'good.handlers.ps1') -Value '# good' -Encoding UTF8
+    '{"form":{"handlersScript":"missing.handlers.ps1"}}' | Set-Content -LiteralPath (Join-Path $fd 'other.json') -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $fd 'builder.ps1') -Value "handlersScript = 'ghost.handlers.ps1'" -Encoding UTF8
+    # dead handler: 参照は無いが自分の名前をコメントに含む(内容 grep 方式なら誤って「参照あり」になる)
+    Set-Content -LiteralPath (Join-Path $fd 'dead.handlers.ps1') -Value '# dead.handlers.ps1 - 未参照' -Encoding UTF8
+
+    $f2 = Test-Contracts -AppsDir (Join-Path $root 'apps') -FormsDir $fd
+    $fa = ($f2.Errors -join ' | ')
+    foreach ($expect in @('handlers script missing: missing.handlers.ps1', 'handlers script missing: ghost.handlers.ps1')) {
+        if ($fa -notmatch [regex]::Escape($expect)) { throw ("negative test (forms): expected finding not raised: " + $expect) }
+    }
+    $dw = ($f2.Warnings -join ' | ')
+    if ($dw -notmatch [regex]::Escape('handler not referenced: dead.handlers.ps1')) {
+        throw ("negative test (forms): dead handler not flagged: " + $dw)
+    }
+    Write-Output ("negative test (forms): " + $f2.Errors.Count + " errors / " + $f2.Warnings.Count + " warnings as designed")
+
+    # FormsDir 指定済みで不在 → 例外(省略時のみ検査省略)
+    $threw = $false
+    try { Test-Contracts -AppsDir (Join-Path $root 'apps') -FormsDir (Join-Path $tmp2 'nope') | Out-Null } catch { $threw = $true }
+    if (-not $threw) { throw 'negative test (forms): missing FormsDir did not throw' }
+    Write-Output 'negative test (forms): missing FormsDir throws as designed'
+} finally {
+    if (Test-Path -LiteralPath $tmp2) { Remove-Item -LiteralPath $tmp2 -Recurse -Force }
 }
 
 Write-Output 'CONTRACT CHECK: ALL PASS'
