@@ -1,0 +1,37 @@
+{
+  "version": "0.1.1",
+  "date": "2026-12-29",
+  "scope": "CodeFactor 静的解析指摘 27 件の解消(Issue #20〜#46、PR #47)。動作変更なしのパッチリリース",
+  "procedure_results": [
+    {
+      "step": "pack.cmd リリースZIP生成",
+      "result": "pass",
+      "details": "MyApp_0.1.1.zip(33 エントリ)。配布スコープ MANIFEST 30 ファイル(apps/hello + apps/sample)を pack 時に自動生成し同梱"
+    },
+    {
+      "step": "fresh 展開 + apply.ps1 -DryRun",
+      "result": "pass",
+      "details": "Expected 30 / Orphans 0 / Missing 0 / Workspace is clean(MANIFEST version 0.1.1)"
+    },
+    {
+      "step": "headless 初期化(パッケージ同梱)",
+      "result": "pass",
+      "details": "apps loaded: hello, sample / store initialized + workflows synced"
+    },
+    {
+      "step": "ワークフロー実行(hello greet)",
+      "result": "pass",
+      "details": "Invoke-Workflow 'greet' → こんにちは (2026-12-29)。T_Log 6 行記録"
+    },
+    {
+      "step": "サンプル ETL(sample import-customers)",
+      "result": "pass",
+      "details": "ガイドどおり data/in/customers.csv を配置(4 行: 有効 2 + 不正 2)→ imported ok=2 skip=2 / DB customers 2 行 / data/out/customers_result.csv 生成"
+    }
+  ],
+  "not_verified": [
+    "apply.ps1 実行ケース(clean/orphan 隔離)— v0.1.0 で検証済みのコードパスで本版で変更なし",
+    "GUI 経路(リリース ZIP 上の再実行)— 開発ツリーで全 9 チェック PASS 済み(check-gui 含む、PR #47)",
+    "別 Windows・クリーン環境での検証(従来どおり将来課題)"
+  ]
+}
