@@ -11,4 +11,4 @@ Get-ChildItem $root -Recurse -Include *.ps1, *.psm1 | Where-Object { $_.FullName
         foreach ($e in $errors) { "PARSE ERR: {0}:{1} {2}" -f $_.Name, $e.Extent.StartLineNumber, $e.Message }
     }
 }
-if ($bad -eq 0) { "PARSE CHECK: ALL CLEAN" }
+if ($bad -eq 0) { "PARSE CHECK: ALL CLEAN" } else { exit 1 }

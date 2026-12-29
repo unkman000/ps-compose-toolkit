@@ -48,26 +48,32 @@ function Test-FunctionReachable {
     param([System.Management.Automation.Language.FunctionDefinitionAst]$Fn)
     $p = $Fn.Parent
     while ($null -ne $p) {
+        # 関数本体のネストは dot-source 時に未実行
         if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+        # 代入された scriptblock リテラルの中身は dot-source 時に実行されない
+        if ($p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $false }
+        # ループ: 条件が静的に真の場合のみ到達が保証される(不確定・偽は除外)
+        if ($p -is [System.Management.Automation.Language.WhileStatementAst] -or
+            $p -is [System.Management.Automation.Language.DoWhileStatementAst]) {
+            if ((Get-StaticCondition $p.Condition) -ne $true) { return $false }
+        }
+        if ($p -is [System.Management.Automation.Language.ForStatementAst]) {
+            $c = if ($null -ne $p.Condition) { Get-StaticCondition $p.Condition } else { $null }
+            if ($c -ne $true) { return $false }
+        }
         if ($p -is [System.Management.Automation.Language.IfStatementAst]) {
-            # Clauses は Tuple[ExpressionAst, StatementBlockAst] の列(Condition/Body というプロパティは無い)
-            $verdict = $null   # $true=到達する節の内側 / $false=到達しない節の内側 / $null=不確定
+            # Clauses は Tuple[PipelineBaseAst, StatementBlockAst] の列(Condition/Body というプロパティは無い)。
+            # 到達条件: 手前の節が「全て静的に偽」で、自分の節が「静的に真」であること。
+            # 手前が真または不確定なら、この節は実行されない可能性があるため除外する。
             foreach ($cl in @($p.Clauses)) {
                 $body = $cl.Item2
                 $inBody = ($Fn.Extent.StartOffset -ge $body.Extent.StartOffset -and $Fn.Extent.EndOffset -le $body.Extent.EndOffset)
                 $c = Get-StaticCondition $cl.Item1
                 if ($inBody) {
-                    if ($c -eq $false) { return $false }   # 静的に偽の節は実行されない
-                    $verdict = $c; break
+                    if ($c -ne $true) { return $false }   # 自分の節が静的に真でなければ保証なし
+                    break
                 }
-                # 手前の節が静的に真なら else/後続節は到達しない
-                if ($c -eq $true) { return $false }
-            }
-            if ($null -eq $verdict) {
-                # 節の内側ではなかった → else 節。手前の節が不確定なら到達性も不確定。
-                foreach ($cl in @($p.Clauses)) {
-                    if ((Get-StaticCondition $cl.Item1) -eq $null) { return $false }
-                }
+                if ((Get-StaticCondition $cl.Item1) -ne $false) { return $false }   # 手前が真/不確定
             }
         }
         $p = $p.Parent
@@ -76,17 +82,22 @@ function Test-FunctionReachable {
 }
 
 function Get-GlobalFunctionNames {
-    # ファイルが定義する global 関数の集合(実行せず AST で検査)
+    # ファイルが定義する global 関数の集合(実行せず AST で検査)。
+    # 戻り値: @{ Names = 大小無視 HashSet; ParseErrors = 構文エラー数 }
+    # 構文エラーがあると dot-source 自体が失敗するため、部分 AST から関数を収集しない(実装あり扱いにしない)。
     param([string]$Path)
-    $names = New-Object System.Collections.Generic.HashSet[string]
+    $names = New-Object System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    if ($errors -and $errors.Count -gt 0) {
+        return @{ Names = $names; ParseErrors = $errors.Count }
+    }
     foreach ($fn in $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         if ($fn.Name -notlike 'global:*') { continue }
         # `function global:X` は AST 上 Name='global:X' / IsGlobal=false になるため、プレフィックス剥きで判定
         if (Test-FunctionReachable -Fn $fn) { [void]$names.Add(($fn.Name -replace '^global:', '')) }
     }
-    return $names
+    return @{ Names = $names; ParseErrors = 0 }
 }
 
 function Test-Contracts {
@@ -145,8 +156,14 @@ function Test-Contracts {
         $actDir = Join-Path $dir.FullName 'scripts\actions'
         if (Test-Path -LiteralPath $actDir) {
             foreach ($f in Get-ChildItem -LiteralPath $actDir -Filter '*.ps1') {
-                # @() で包まないと HashSet の展開で空集合が $null になる
-                $fns = @(Get-GlobalFunctionNames $f.FullName)
+                # Get-GlobalFunctionNames はハッシュテーブルで返すため Names(HashSet) は展開されない
+                # (@() で包むと要素配列になり大小無視の Contains が失われる)
+                $gr = Get-GlobalFunctionNames $f.FullName
+                if ($gr.ParseErrors -gt 0) {
+                    $errs += "action file has parse errors: $($f.FullName) ($($gr.ParseErrors)) - dot-source が失敗するため実装として扱わない"
+                    continue
+                }
+                $fns = $gr.Names
                 foreach ($fn in $fns) {
                     if ($fnOwners.ContainsKey($fn) -and $fnOwners[$fn] -ne $f.FullName) {
                         $errs += "duplicate global action '$fn' ($($fnOwners[$fn]) / $($f.FullName)) - dot-source が後勝ちで上書きする"
@@ -187,7 +204,8 @@ function Test-Contracts {
     # pass 2: 宣言された step action の実装を検査
     # ランタイムは dot-source 後 Get-Command で解決するため、global 関数定義まで見る
     # (ファイル名一致だけでは `function global:Unrelated` しか無い実装を通してしまう)
-    $referencedActions = New-Object System.Collections.Generic.HashSet[string]
+    # ランタイムの Get-Command は大小を区別しないため、照合も大小無視で行う
+    $referencedActions = New-Object System.Collections.Generic.HashSet[string] -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($d in $appData) {
         $workflows = @(); if ($d.App.PSObject.Properties['workflows']) { $workflows = @($d.App.workflows) }
         foreach ($wf in $workflows) {
@@ -240,19 +258,28 @@ function Test-Contracts {
             $fast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$perrs)
             foreach ($ht in $fast.FindAll({ param($a) $a -is [System.Management.Automation.Language.HashtableAst] }, $true)) {
                 foreach ($kv in $ht.KeyValuePairs) {
-                    if ($kv.Item1.Extent.Text -match '(?i)handlersScript') {
-                        # 値は PipelineAst で包まれているため剥いてから定数判定する
+                    # キーは識別子全体で完全一致(部分一致だと handlersScriptBackup 等が誤検出される)
+                    $key = $kv.Item1.Extent.Text.Trim("'", '"')
+                    if ($key -ieq 'handlersScript') {
+                        # 値は PipelineAst で包まれているため剥いてから定数判定する(空指定はランタイムも読まないため除外)
                         $v = Get-Unwrapped $kv.Item2
-                        if ($v -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+                        if ($v -is [System.Management.Automation.Language.ConstantExpressionAst] -and ([string]$v.Value).Trim()) {
                             [void]$referencedPaths.Add([IO.Path]::GetFullPath((Join-Path $FormsDir $v.Value)))
                         }
                     }
                 }
             }
             foreach ($asg in $fast.FindAll({ param($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
-                if ($asg.Left.Extent.Text -match '(?i)handlersScript') {
+                # 代入先の識別子(メンバー名/変数名)を取得して完全一致
+                $ident = ''
+                if ($asg.Left -is [System.Management.Automation.Language.MemberExpressionAst]) {
+                    $ident = [string]$asg.Left.Member.Value
+                } elseif ($asg.Left -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                    $ident = $asg.Left.VariablePath.UserPath
+                }
+                if ($ident -ieq 'handlersScript') {
                     $v = Get-Unwrapped $asg.Right
-                    if ($v -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+                    if ($v -is [System.Management.Automation.Language.ConstantExpressionAst] -and ([string]$v.Value).Trim()) {
                         [void]$referencedPaths.Add([IO.Path]::GetFullPath((Join-Path $FormsDir $v.Value)))
                     }
                 }
@@ -283,33 +310,48 @@ Write-Output ("contracts OK: " + $r.Warnings.Count + " warning(s)")
 # --- ネガティブテスト 1: 意図的にズレた app を検出できること(検出力実証) ---
 $tmp = Join-Path $env:TEMP ("contract-neg-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
-    $ok = Join-Path $tmp 'okapp'; New-Item -ItemType Directory -Path (Join-Path $ok 'scripts\actions') -Force | Out-Null
-    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"},{"action":"BlockThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"},{"name":"j5","workflowId":"wfx"}]}' |
+    # aref(参照する側)が zbad(wfx を定義する側)より先に処理される配置 →
+    # 「job 解決を収集中に行う」回帰が起きたら j5 が誤エラーになり、このテストが検出できる
+    $ok = Join-Path $tmp 'aref'; New-Item -ItemType Directory -Path (Join-Path $ok 'scripts\actions') -Force | Out-Null
+    '{"title":"OK","workflows":[{"id":"wf1","name":"w","steps":[{"action":"DoThing"},{"action":"BlockThing"},{"action":"dothing"},{"action":"ProbeLit"},{"action":"WhileFn"},{"action":"ElsifFn"},{"action":"Broken"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"wf1"},{"name":"j5","workflowId":"wfx"}]}' |
         Set-Content -LiteralPath (Join-Path $ok 'app.json') -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
     # 定数 $true の if ブロック内の定義は dot-source 時に確実に定義される → 実装として認めるべき(誤拒否ガード)
     Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\BlockThing.ps1') -Value 'if ($true) { function global:BlockThing { } }' -Encoding UTF8
+    # step action の大小違いは同一実装(Get-Command は大小を区別しない) → 誤検出してはいけない
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\CaseFn.ps1') -Value 'function global:CaseFn { }' -Encoding UTF8
+    # 決して実行されないブロック内の定義 → 実装なし扱い(検出されるべき)
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\ProbeLit.ps1') -Value '$unused = { function global:ProbeLit { } }' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\WhileFn.ps1') -Value 'while ($false) { function global:WhileFn { } }' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\ElsifFn.ps1') -Value 'if ($flag) { } elseif ($true) { function global:ElsifFn { } }' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $ok 'app_extra.json') -Value '{}' -Encoding UTF8
+    # 構文エラーのある action ファイル → 実装として扱わない(明示エラー)
+    Set-Content -LiteralPath (Join-Path $ok 'scripts\actions\Broken.ps1') -Value 'function global:Broken {' -Encoding UTF8
 
-    $bad = Join-Path $tmp 'badapp'; New-Item -ItemType Directory -Path (Join-Path $bad 'scripts\actions') -Force | Out-Null
+    $zbad = Join-Path $tmp 'zbad'; New-Item -ItemType Directory -Path (Join-Path $zbad 'scripts\actions') -Force | Out-Null
     '{"name":"badname","title":"BAD","workflows":[{"id":"wf1","name":"w","steps":[{"order":2,"action":"Missing"},{"order":1,"action":"Missing"}]},{"id":"wf1","name":"w2","steps":[{"order":1,"action":"Missing"}]},{"id":"wfx","name":"x","steps":[{"action":"NestedThing"}]}],"jobs":[{"name":"j1","title":"T1","workflowId":"nope"},{"name":"j2","title":"J2","script":"scripts\\nope.ps1"},{"name":"j3"}]}' |
-        Set-Content -LiteralPath (Join-Path $bad 'app.json') -Encoding UTF8
-    # 別 app と同名の global 関数(dot-source の後勝ちで okapp 側の定義が置き換わる)
-    Set-Content -LiteralPath (Join-Path $bad 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $zbad 'app.json') -Encoding UTF8
+    # 別 app と同名の global 関数(dot-source の後勝ちで aref 側の定義が置き換わる)
+    Set-Content -LiteralPath (Join-Path $zbad 'scripts\actions\DoThing.ps1') -Value 'function global:DoThing { }' -Encoding UTF8
     # 関数の中に書かれた global 関数(dot-source 時点では未定義 → 実装無し扱いになるべき)
-    Set-Content -LiteralPath (Join-Path $bad 'scripts\actions\NestedFn.ps1') -Value 'function wrapper { function global:NestedThing { } }' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $zbad 'scripts\actions\NestedFn.ps1') -Value 'function wrapper { function global:NestedThing { } }' -Encoding UTF8
 
     $n = Test-Contracts -AppsDir $tmp
     $all = ($n.Errors -join ' | ')
     foreach ($expect in @('app name mismatch', 'defined in multiple apps', 'steps not ordered',
                           "action 'Missing'", "workflowId 'nope' not found",
                           'script not found or not a file', 'neither workflowId nor script',
-                          'duplicate job title', 'duplicate global action', "action 'NestedThing'")) {
+                          'duplicate job title', 'duplicate global action', "action 'NestedThing'",
+                          "action 'ProbeLit'", "action 'WhileFn'", "action 'ElsifFn'",
+                          'action file has parse errors')) {
         if ($all -notmatch [regex]::Escape($expect)) { throw ("negative test: expected finding not raised: " + $expect) }
     }
-    # 正常系(誤拒否ガード): name 省略・order 省略はエラーにならない
-    $okErrs = ($n.Errors | Where-Object { $_ -match 'okapp' }) -join ' | '
-    if ($okErrs -match 'mismatch|not ordered') { throw ("negative test: false positive on okapp: " + $okErrs) }
+    # 正常系(誤拒否ガード): name 省略・order 省略・if($true) 内の定義・大小違いの step action はエラーにならない
+    $okErrs = ($n.Errors | Where-Object { $_ -match 'aref' }) -join ' | '
+    if ($okErrs -match 'mismatch|not ordered') { throw ("negative test: false positive on aref: " + $okErrs) }
     if ($okErrs -match "action 'BlockThing'") { throw ("negative test: if(`$true) block function wrongly rejected: " + $okErrs) }
+    # -match は大小無視のため、重複定義エラーの "action 'DoThing'" に誤マッチしないよう step エラー形式で判定する
+    if ($okErrs -match ([regex]::Escape("action 'dothing' (app"))) { throw ("negative test: case-insensitive action wrongly rejected: " + $okErrs) }
     # 他 app の workflow を参照する job は正当(共通スコープ解決) → 誤検出しない
     if ($all -match [regex]::Escape("job 'j5'")) { throw 'negative test: cross-app workflowId reference wrongly rejected (j5)' }
     Write-Output ("negative test (apps): " + $n.Errors.Count + " findings detected as designed")
