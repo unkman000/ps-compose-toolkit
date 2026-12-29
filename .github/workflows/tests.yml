@@ -1,0 +1,113 @@
+# CI: クリーン Windows 環境でのテスト + 配布検証 (ロードマップ 7a / 別環境検証の第一弾)
+# - headless: チェック6種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
+# - gui-spike: ランナーの GUI セッションで WPF アプリ + UIA テストが動くかの実証(結果を記録してから必須化を判断)
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  headless:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ACE OLEDB provider (AccessDb tests)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'accessdatabaseengine_X64.exe'
+          $url = 'https://download.microsoft.com/download/3/5/C/35C84C36-661A-44E6-9324-8786B8DBE231/accessdatabaseengine_X64.exe'
+          (New-Object Net.WebClient).DownloadFile($url, $installer)
+          $proc = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart' -Wait -PassThru
+          Write-Host "ACE installer exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "ACE install failed: $($proc.ExitCode)" }
+          if (-not (Test-Path 'HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0')) { throw 'ACE OLEDB.16.0 provider not registered' }
+          Write-Host 'ACE OLEDB.16.0 registered.'
+
+      - name: Run headless checks (6)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($t in 'access','apps','fileio','logger','parse','workflow') {
+            Write-Host "=== check-$t ==="
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-$t.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "check-$t failed (exit $LASTEXITCODE)" }
+          }
+
+      - name: pack (Launcher build + ZIP + MANIFEST)
+        shell: cmd
+        run: pack.cmd
+
+      - name: fresh extract + apply.ps1 -DryRun (Orphans 0 / Missing 0)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem dist\MyApp_*.zip | Select-Object -First 1
+          if (-not $zip) { throw 'dist ZIP not found' }
+          Write-Host "ZIP: $($zip.Name)"
+          $dest = Join-Path $env:RUNNER_TEMP 'dist-extract'
+          Expand-Archive -Path $zip.FullName -DestinationPath $dest -Force
+          $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dest 'apply.ps1') -DryRun 2>&1 | Out-String)
+          Write-Host $out
+          if ($out -notmatch 'Orphans\s*:\s*0') { throw 'apply DryRun: Orphans is not 0' }
+          if ($out -notmatch 'Missing\s*:\s*0') { throw 'apply DryRun: Missing is not 0' }
+          Write-Host 'apply DryRun clean.'
+
+  gui-spike:
+    runs-on: windows-latest
+    # 初回 spike(run 52513372820)で「ランナー GUI セッション上の UIA 動作+check-gui ALL PASS」を確認済みのため必須ジョブ。
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ACE OLEDB provider
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'accessdatabaseengine_X64.exe'
+          $url = 'https://download.microsoft.com/download/3/5/C/35C84C36-661A-44E6-9324-8786B8DBE231/accessdatabaseengine_X64.exe'
+          (New-Object Net.WebClient).DownloadFile($url, $installer)
+          $proc = Start-Process -FilePath $installer -ArgumentList '/quiet','/norestart' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "ACE install failed: $($proc.ExitCode)" }
+          if (-not (Test-Path 'HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0')) { throw 'ACE OLEDB.16.0 provider not registered' }
+
+      - name: Seed customer rows (headless ETL via shipped shim)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\_fixture-etl.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'fixture generation failed' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File apps\sample\scripts\import.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'seed import failed' }
+          if (!(Test-Path data\data.accdb)) { throw 'data.accdb not created by seed' }
+
+      - name: Launch WPF app (dev.cmd equivalent)
+        shell: pwsh
+        run: |
+          Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-STA','-File',
+            'framework\scripts\main.ps1',
+            '-DbPath','data\data.accdb','-SqlDir','framework\sql','-FormsDir','framework\forms',
+            '-ConfigPath','framework\config\app.config.json','-BaseDir','.')
+          $deadline = (Get-Date).AddSeconds(90)
+          $p = $null
+          do {
+            Start-Sleep -Seconds 3
+            $p = Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'WPF' }
+          } until ($p -or (Get-Date) -gt $deadline)
+          if (-not $p) {
+            if (Test-Path main_ps.log) { Get-Content main_ps.log | Write-Host }
+            throw 'app window not found in 90s'
+          }
+          Write-Host "app window: $($p[0].MainWindowTitle)"
+
+      - name: Run check-gui + check-gui-data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui.ps1
+          if ($LASTEXITCODE -ne 0) { throw "check-gui failed (exit $LASTEXITCODE)" }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui-data.ps1
+          if ($LASTEXITCODE -ne 0) { throw "check-gui-data failed (exit $LASTEXITCODE)" }

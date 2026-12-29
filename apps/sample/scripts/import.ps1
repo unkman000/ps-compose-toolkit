@@ -10,11 +10,13 @@ $ErrorActionPreference = 'Stop'
 # --- 単独実行(タスクスケジューラ)対応: GUI経由なら各モジュールは既にロード済み ---
 if (-not (Get-Command Get-FileRows -ErrorAction SilentlyContinue)) {
     $iteRoot = (Get-Item (Join-Path $PSScriptRoot '..\..\..')).FullName   # scripts → sample → apps → リポジトリルート
-    foreach ($m in 'FileIo', 'AccessDb', 'Logger', 'SqlLoader') {
+    foreach ($m in 'FileIo', 'AccessDb', 'Logger', 'SqlLoader', 'AppLoader') {
         Import-Module (Join-Path $iteRoot "framework\scripts\modules\$m.psm1") -Force -Global
     }
     if (-not $global:BaseDir) { $global:BaseDir = $iteRoot }
-    Initialize-Store -DbPath (Join-Path $iteRoot 'data\data.accdb') | Out-Null
+    # app テーブル同期必須: AppJson 省略だと新規DBに customers 等が作られず全行 skip になる(CI 実測 2026-12-29)
+    Import-Apps -AppsDir (Join-Path $iteRoot 'apps') | Out-Null
+    Initialize-Store -DbPath (Join-Path $iteRoot 'data\data.accdb') -AppJson (Get-MergedTables) | Out-Null
     $global:Cn = New-AccessConnection -DbPath (Join-Path $iteRoot 'data\data.accdb')
 }
 
