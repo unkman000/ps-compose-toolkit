@@ -1,0 +1,20 @@
+{
+  "name": "rpa-demo",
+  "title": "RPA 実証",
+  "workflows": [
+    {
+      "id": "notepad-rpa",
+      "name": "メモ帳自動操作",
+      "steps": [
+        { "action": "Invoke-NotepadRpa" }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "name": "notepad-rpa",
+      "title": "RPA実証(メモ帳)",
+      "workflowId": "notepad-rpa"
+    }
+  ]
+}
