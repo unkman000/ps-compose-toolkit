@@ -24,10 +24,18 @@ if (-not $apps['sample']) { throw 'sample app not loaded' }
 $inCsv = Join-Path $root 'data\in\customers.csv'
 $inBak = "$inCsv.measure-bak"
 if (Test-Path -LiteralPath $inBak) {
-    # 前回異常終了時の退避が残っている場合は改名保存する(自動復元で利用者の新しい更新を壊さない)
-    Move-Item -LiteralPath $inBak -Destination ("$inBak-prev-" + (Get-Date -Format 'yyyyMMddHHmmss')) -Force
+    if (Test-Path -LiteralPath $inCsv) {
+        # 前回異常終了時の退避を改名保存してから、今回の退避を取り直す
+        # (-Force なし: 同名があれば失敗で止まる。並行実行での退避上書きを防ぐ)
+        Move-Item -LiteralPath $inBak -Destination ("$inBak-prev-" + (Get-Date -Format 'yyyyMMddHHmmss'))
+        Move-Item -LiteralPath $inCsv -Destination $inBak -Force
+    }
+    # 入力が無い場合は既存の退避をこの実行の退避として使う(正常終了時に復元される)
+} elseif (Test-Path -LiteralPath $inCsv) {
+    Move-Item -LiteralPath $inCsv -Destination $inBak -Force
+} else {
+    $inBak = $null
 }
-if (Test-Path -LiteralPath $inCsv) { Move-Item -LiteralPath $inCsv -Destination $inBak -Force } else { $inBak = $null }
 New-Item -ItemType Directory -Path (Split-Path $inCsv -Parent) -Force | Out-Null
 $resCsv = Join-Path $root 'data\out\customers_result.csv'
 $resBak = $null
