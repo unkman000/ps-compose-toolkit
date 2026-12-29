@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- 計測ツール: `tools/measure-etl.ps1`(大量データ ETL の所要時間測定)+ `tools/probe-ui-freeze.ps1`(ジョブ実行中の UI 応答性を SendMessageTimeout で計測)。実測結果と非同期化の採否判断は `results/measurement-2026-12-30.json`
+
 ## [0.2.0] - 2026-12-30
 
 v0.2.0 は「検証の自動化」と「自動操作の実証」をまとめたマイナーリリースです。

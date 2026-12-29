@@ -1,0 +1,39 @@
+{
+  "spike": "計測: 大量データ ETL + UI 固まり(非同期化の採否材料)",
+  "date": "2026-12-30",
+  "deliverables": [
+    "tools/measure-etl.ps1 - 行数 N を指定して顧客CSVを生成しヘッドレス ETL を実行、所要時間と行/秒を測定",
+    "tools/probe-ui-freeze.ps1 - アプリを捨てDBで起動し、独立ウォッチドッグ プロセスが SendMessageTimeout(WM_NULL) で UI 応答性を 500ms 間隔に記録"
+  ],
+  "measurements": [
+    {
+      "path": "headless (measure-etl)",
+      "rows": 1000,
+      "totalMs": 5317,
+      "rowsPerSec": 188.1
+    },
+    {
+      "path": "headless (measure-etl)",
+      "rows": 10000,
+      "totalMs": 66376,
+      "rowsPerSec": 150.7
+    },
+    {
+      "path": "GUI 経由 (probe-ui-freeze, T_Log 証跡)",
+      "rows": 10000,
+      "totalMs": "約1500 (Transfer 01:57:29 → complete 01:57:30)",
+      "rowsPerSec": "約6600"
+    },
+    {
+      "path": "UI 応答性 (watchdog 72.5s 観測)",
+      "hungMs": 0,
+      "verdict": "UI freeze 未観測 (0%)"
+    }
+  ],
+  "open_question": "同一 workflow・同一 CSV で headless 66秒 vs アプリ経由 1.5秒の 44倍差。UI スレッド固まりの有無という採否判断には影響しない(どちらの値でも UI freeze は長くない)が、性能特性の理解には残課題。要因候補: ACE 接続の初期化/プーリング差、計測時の環境負荷。深掘りは必要性が生じた時点で",
+  "decision": "非同期化の緊急性なし: 10k 行規模でも UI freeze は観測されず、体感問題は現時点で存在しない。非同期化(0.3.0 候補)は、実業務でより大規模データや長時間ジョブを扱うことが確認されてから再評価する。計測ツールは残置し、必要になった時に再計測できる",
+  "not_verified": [
+    "GitHub ランナー上での計測(ツールはローカル実行想定)",
+    "クラシック notepad/旧 OS での動作差"
+  ]
+}
