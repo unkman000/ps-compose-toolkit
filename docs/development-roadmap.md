@@ -32,8 +32,8 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 3b. Application 単位の部品選択機構 | **未実装=最初の目標には不要・将来の拡張候補** | main.ps1 の固定読込で sample 構築は成立するため |
 | 4. Application 固有処理の実装 | サンプル動作確認済み | actions/ ドットソース読込。作り方指針は `docs/reference/functional-patterns.md` に部分記載 |
 | 5. UI の構築 | サンプル動作確認済み(sample の範囲) | 検索画面等の高度な構成=将来課題 |
-| 6. データ処理・実行制御の構成 | サンプル動作確認済み(sample の範囲) | 大量データ出力・非同期=実測後に判断 |
-| 7a. テスト資産の存在 | あり+実行実績あり | `tests/check-*.ps1` 8 種。開発フローで全 PASS 実績(PR #4/#6)。CI 未整備 |
+| 6. データ処理・実行制御の構成 | サンプル動作確認済み+**実測済み(2026-12-30)** | 大量データ・非同期を計測: 10,000 行/約 70 秒のジョブで UI 固まり 0%(ウォッチドッグ実測。`probe-ui-freeze.ps1` は **2 秒未満の停止は検出できない**点に留意)→ **非同期化は見送り**(`results/measurement-2026-12-30.json`) |
+| 7a. テスト資産の存在 | **あり+CI 常設(2026-12-30)** | `tests/check-*.ps1` 9 種(+check-contracts: spec↔code 束縛検査)。全 PR の CI でヘッドレス検証+GUI 検証が自動実行(PR #51)。**UI に依存しないテストは CLI で完結させる**(owner 方針 2026-12-30): ヘッドレス check は CLI のみで完結し、一括実行は `tests/run-headless.ps1`。UI を必要とするテストは check-gui* 系に分離 |
 | 7b. Application の最低限の動作確認手順 | **整備済み・検証済み** | `docs/tool-construction-guide.md` として整備。R1 実証検証(fresh clone)で起動・ジョブ実行・8 テスト全 PASS(結果: `results/r1-guide-verification.json`) |
 | 7c. Application の詳細なテスト設計指針 | 将来課題 | — |
 | 8a. パッケージ生成 | 実績あり(v0.0.8) | 配布スコープの MANIFEST.json を pack 時に自動生成(`new-dist-manifest.ps1`)。MSB3644 警告はクリーン環境で要確認 |
@@ -41,6 +41,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 8c. 展開後のワークスペース整理 | **検証済み(2026-12-28)** | fresh 展開で apply.ps1 -DryRun: Orphans 0 / Missing 0 を確認(data/ は MANIFEST スコープ外) |
 | 8d. 展開先での起動確認 | **検証済み(2026-12-28)** | Launcher.exe を現行レイアウト対応に修正済み。展開先から起動成功(main window created をログで確認) |
 | 9. ドキュメント整合 | **整備済み** | README 旧タイトル解消・`.hermes/plans/` 参照切れ修正は PR #1/#3 で修正済み |
+| 10. 外部アプリ操作(RPA/UiA) | **実証済み(2026-12-30)** | `apps/rpa-demo`(メモ帳の UIA 自動操作)+`tools/uia-inspect.ps1`(作成補助)。3 連続実行で安定(`results/uia-rpa-spike.json`)。ヘルパーの modules 化は 0.3.0 候補 |
 
 ## フェーズ
 
@@ -68,7 +69,9 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 **完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。検証はヘッドレス実行(Invoke-Workflow 経由)とアプリ読込まで。
 
-**マイルストーン(2026-12-28)**: **v0.1.0 をリリース**(タグ + GitHub Release、ZIP 添付)。R1〜R3 の到達点をまとめた最初のタグ付き版。追加検証(apply 実行 clean/orphan 隔離、サンプル ETL 一式)も全 pass(`results/v0.1.0-release-verification.json`)。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。
+**マイルストーン(2026-12-28)**: **v0.1.0 をリリース**(タグ + GitHub Release、ZIP 添付)。R1〜R3 の到達点をまとめた最初のタグ付き版。追加検証(apply 実行 clean/orphan 隔離、サンプル ETL 一式)も全 pass(`results/v0.1.0-release-verification.json`)。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。GUI 自動操作(ジョブ一覧→挨拶選択→実行→完了表示)の成功は**この時点(v0.1.0)で記録済み**(`results/v0.1.0-release-verification.json` の GUI 成功経路)。後の spike(PR #53)はヘッドレス起動ワークフロー経由のメモ帳操作であり、アプリの GUI 経由操作の根拠ではない。
+
+**マイルストーン(2026-12-30)**: **v0.2.0 をリリース**。検証の自動化(CI/クリーン環境検証、PR #51)+契約チェッカー(check-contracts、PR #52)+RPA 実証(PR #53)をまとめたマイナーリリース。v0.1.1(CodeFactor 対応、パッチ)を挟む。検証記録: `results/v0.2.0-release-verification.json`。
 
 - **到達状態**: 手順書に従って、sample 以外の最小ツールを新規作成・実行できる
 - **成果物**: 新規作成手順(app.json 記法リファレンスは**最小 Application に必要な範囲のみ**+必要ファイル一式)+最小ツールの実例
@@ -91,9 +94,12 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 最初の到達目標を達成した時点で、次の段階を改めて判断する:
 
 - 部品拡充(未実装・部品候補: 帳票テンプレート差し込み、メール送信、DatePicker の標準代替検証結果等はこの時点の材料)
+- **SQLite データバックエンド(候補、owner 指定 2026-12-30)**: ACE の外部依存(インストール/ビット数/ランナー導入)を軽減するデータ層の選択肢。AccessDb との切り替え方式(接続ファクトリ等)と移行方法は採否時に定義
 - 高度化(部分実装の強化: Logger メッセージ ID 一元管理、FileIo 文字コード判別、検索画面——実業務 Application 側の必要性が実確認されてから)
+- **エディタ(候補、owner 指定 2026-12-30)**: アプリ定義(app.json)/ワークフロー定義の編集支援。形態(スタンドアロン GUI/メニュー統合/外部エディタ連携)と対象範囲は採否時に定義
+- **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`
 - 配布運用(7c テスト設計指針、3b App 単位の部品選択機構、別 Windows・クリーン環境検証)
-- 実測が必要な候補(大量データ出力・タイマー・非同期)は計測スクリプトを先に作り、採否は実測後
+- 実測は実施済み(2026-12-30): 非同期化は UI 固まり未観測(2 秒未満は検出不可能)のため**見送り**(判断材料: `results/measurement-2026-12-30.json`)。**タイマーは未計測**: 既存の `tools/measure-etl.ps1`/`tools/probe-ui-freeze.ps1` はタイマー計測機能を持たないため、タイマーの計測には計測ツールの新規作成または既存ツールの拡張が必要
 - Phase 2(実業務 Application)移行の判断
 
 ## 見直し方針
