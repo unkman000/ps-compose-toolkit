@@ -74,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File apply.ps1
 
 ## Hermes team workflow（AIエージェント用）
 
-AIエージェントに開発させる場合は `AGENTS.md` と `.agent/patterns.md` を参照。固定: Hermes kanban/役割/安全原則。可変: タスク単位/レビュー/マージのゲート/CI/モデル/評価記録/統合cleanup。
+AIエージェントに開発させる場合は `AGENTS.md` と `.agents/patterns.md` を参照。固定: Hermes kanban/役割/安全原則。可変: タスク単位/レビュー/マージのゲート/CI/モデル/評価記録/統合cleanup。
 
 - タスク: Hermes kanban ボード `ps-compose-toolkit`
 - テスト: `tests/run-headless.ps1`(CLI 一括)+ 各 PR の CI(`.github/workflows/tests.yml`)
