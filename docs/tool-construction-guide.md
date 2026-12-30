@@ -67,6 +67,7 @@ sample の workflow `import-customers` は Import→Transfer→Export の 3 ス�
 ```bat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-access.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-apps.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-contracts.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-fileio.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui-data.ps1
@@ -75,8 +76,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-parse.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 ```
 
+UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます(CI と同経路):
+
+```bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
+```
+
 - **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 6 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
-- `tests/check-*.ps1` は上記 8 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
+- `tests/check-*.ps1` は上記 9 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/契約整合(spec↔code)/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
 - テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
 
@@ -86,11 +93,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 pack.cmd
 ```
 
-- **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.0.8 で実績あり)
-- **注意: 配布物の展開・起動は未検証です。** ZIP に起動用スクリプトが含まれるか、展開先で起動できるかは確認できておらず、これらはロードマップ Phase R2 の検証対象です。本ガイドでは起動方法を断定しないでください(展開・起動の結果が出たら本節と本リポジトリの Issue に記録します)
+- **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.1.0/v0.1.1/v0.2.0 の GitHub Release で実績あり、ZIP 添付)
+- **配布物の展開・起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離とクリーン環境での起動を確認済み
 
 ## 7. このガイドの検証状況
 
 - **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
+- **CI 整備済み**(2026-12-30): 全 PR でヘッドレス検証+GUI 検証が自動実行されます(`.github/workflows/tests.yml`)。v0.2.0 の検証記録: `results/v0.2.0-release-verification.json`
 - それ以前の「実装あり・サンプル動作確認済み」の実績は、開発環境での起動・ジョブ実行(PR #4/#6)に基づきます
 - 別 Windows・クリーン環境での検証は未実施(将来課題)

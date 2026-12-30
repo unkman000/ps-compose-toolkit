@@ -37,7 +37,7 @@ Access VBA / Excel VBA の機能体系を参照元の一つとして、**PowerSh
 | イベント | フォーム/コントロールイベント | WpfBuilder による配線 | ✅(WpfBuilder がイベント配線機能を提供) | — |
 | 基盤モジュール/Action スクリプト読込 | ツール→参照設定(概念上の対応のみ・任意ライブラリの依存解決機能ではない) | `Import-Module` / ドットソース(AppLoader) | ✅(main.ps1 による基盤モジュール固定読込+AppLoader による app.json→Action スクリプト動的読込を提供) | 本行の計上単位は「読込機構」。H 起動処理(起動フロー全体)とは重複しない。`Add-Type` は G「.NET コード・ライブラリ連携」側の手段 |
 | クラスモジュール | 状態を持つ処理単位 | PowerShell class / C#(Add-Type) | ⬜(必要性未確認) | 将来論点。C# 置換の入口 |
-| タイマー/非同期 | 重い処理の回避 | ジョブ/runspace | ⬜ | 部品候補(大量処理の実測後)。⇒D大量出力 |
+| タイマー/非同期 | 重い処理の回避 | ジョブ/runspace | ⬜ | 非同期: 実測済み(2026-12-30、UI 固まり 0%・2 秒未満の停止は検出不能)で見送り。タイマー: 未計測(既存の計測ツールに機能なし、新規作成/拡張が必要)。⇒D大量出力 |
 
 ## C. DAO/ADO・データベース操作
 
@@ -47,10 +47,10 @@ Access VBA / Excel VBA の機能体系を参照元の一つとして、**PowerSh
 | TableDef/DDL(作成・列追加) | テーブル定義の変更 | `Initialize-Store`(DDL+app.json 同期) | ✅ | — |
 | Recordset 読取/更新 | ループで読み書き | `Invoke-AccessQuery`(DataTable) | ✅ | — |
 | upsert(キー一致更新/追加) | 取込処理の本体 | `Merge-Row` | ✅ | — |
-| トランザクション(BeginTrans) | 複数更新の原子性 | OleDbTransaction(`-Transaction`) | ✅(v0.0.9・Unreleased) | — |
+| トランザクション(BeginTrans) | 複数更新の原子性 | OleDbTransaction(`-Transaction`) | ✅ | — |
 | ルックアップ参照 | コンボの元データ | `Get-LookupRows` | ✅ | — |
 | 保存クエリ(Q_*) | クエリオブジェクト | SQL ファイル化(SqlLoader) | ✅(方式違い: ファイル管理) | — |
-| リンクテーブル/分割DB | フロント/バック分離 | — | ⬜ | 将来論点(複数DB・SQLite/SQLServer 接続が必要になったら) |
+| リンクテーブル/分割DB | フロント/バック分離 | — | ⬜ | 将来論点(複数DB・SQLite/SQLServer 接続が必要になったら)。SQLite バックエンドは roadmap に候補として記録済み(2026-12-30) |
 | パススルークエリ | サーバ側処理 | — | ⬜ | 同上 |
 
 ## D. Office 文書操作・帳票
@@ -59,7 +59,7 @@ Access VBA / Excel VBA の機能体系を参照元の一つとして、**PowerSh
 |---|---|---|---|---|
 | Excel 取込(表範囲) | テンプレ配布→回収→取込 | `Get-FileRows`(ACE 経由) | ✅ | — |
 | Excel 出力(表) | 結果ファイル | `Save-FileRows` | ✅ | — |
-| 大量データ出力(数万行) | タイムアウト・メモリ対策が必要 | — | ⬜(参考: 非同期Export.accdb) | 部品候補(実測で遅ければ)。C# OpenXml 置換候補 |
+| 大量データ出力(数万行) | タイムアウト・メモリ対策が必要 | — | ⬜(参考: 非同期Export.accdb) | 部品候補。10,000 行 ETL は実測済み(約 70 秒、遅因は 1 行 upsert ループ: `results/measurement-2026-12-30.json`)。C# OpenXml 置換候補 |
 | **帳票テンプレート差し込み**(請求書/納品書/ラベル) | Word/Excel テンプレ+差し込み→印刷/PDF。Access の中核機能の一つ | — | ⬜ | **新規部品候補の一つ**(公開ツール・ローカル実物の両方で頻出。頻度は調査根拠であり、優先順位の確定とは切り離して判断する) |
 | グラフ/集計表 | 分析表示 | — | ⬜ | 低優先(SQL 集計+DataGrid で代替可) |
 

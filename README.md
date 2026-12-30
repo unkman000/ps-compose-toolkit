@@ -10,7 +10,7 @@ Access/VBA 等の既存資産は参照元の一つであり、置き換え・移
 当面の開発順序は [docs/development-roadmap.md](./docs/development-roadmap.md) を参照。
 sample App の構築・実行手順は [docs/tool-construction-guide.md](./docs/tool-construction-guide.md) を参照。
 
-## v0.0.8 で入ったもの
+## 主な機能
 
 - **ETL基盤**: `FileIo.psm1`(`Get-FileRows`/`Save-FileRows` — CSV[UTF-8/Shift_JIS]とExcel xlsx の取込・出力)
 - **`AccessDb.psm1` 拡張**: `Initialize-Store`(accdb自動生成+スキーマ同期[追加のみ])/ `Merge-Row`(upsert)/ プロバイダフォールバック(16.0→12.0)
@@ -18,9 +18,9 @@ sample App の構築・実行手順は [docs/tool-construction-guide.md](./docs/
 - **`AppLoader.psm1`**: `apps/<名前>/` を置くだけでメニューに載る(動的読込)
 - **データ閲覧/編集画面**: テーブル選択→[開く]→一覧(DataGrid)+追加/編集/削除(必須・数値検証・lookup対応)
 - メイン画面: ジョブ選択+実行ボタン
-- `tests/`: セルフチェック集(check-access / check-fileio / check-logger / check-apps / check-gui / check-parse / check-workflow)
+- `tests/`: セルフチェック 9 種(check-access / check-apps / check-contracts / check-fileio / check-gui / check-gui-data / check-logger / check-parse / check-workflow)+ CLI 一括実行 `tests/run-headless.ps1`(UI 非依存 7 種)。全 PR の CI で自動実行(`.github/workflows/tests.yml`)
 
-### ジョブ実行の経路 (v0.0.9)
+### ジョブ実行の経路
 
 `app.json` の `jobs[]` は 2 つの実行手段を持ち、優先順位は次のとおり:
 
@@ -62,6 +62,7 @@ powershell -ExecutionPolicy Bypass -File apply.ps1
 | 配布物作成 | `pack.cmd` |
 | 中間ファイル削除 | `clean.cmd` |
 | 孤児ファイル隔離 | `apply.ps1` |
+| ヘッドレス検証一括 | `tests\run-headless.ps1` |
 
 `dev.cmd` は `powershell.exe -STA -File framework\scripts\main.ps1` を直接叩くだけ。
 **Launcher.exe ビルド不要、サイクル1秒**。
@@ -73,15 +74,15 @@ powershell -ExecutionPolicy Bypass -File apply.ps1
 
 AIエージェントに開発させる場合は `AGENTS.md` と `docs/patterns.md` を参照。固定: Hermes kanban/役割/安全原則。可変: タスク単位/レビュー/マージのゲート/CI/モデル/評価記録/統合cleanup。
 
-- タスク: Hermes kanban `<KANBAN_PROJECT>` / `<KANBAN_BOARD>`（TODO）
-- テスト: `<TEST_COMMAND>`（TODO: 既存の `tests/check-*.ps1`/開発フローに合わせる）
-- タスク単位: `<TASK_UNIT_POLICY>`（例: 1課題=1ブランチ=1PR）
-- レビュー: `<REVIEW_POLICY>`（例: 独立レビュー/現在のhead）
+- タスク: Hermes kanban ボード `ps-compose-toolkit`
+- テスト: `tests/run-headless.ps1`(CLI 一括)+ 各 PR の CI(`.github/workflows/tests.yml`)
+- タスク単位: 1課題=1ブランチ=1PR
+- レビュー: CodeRabbit レビュー+オーナーによる最終ゲート(最終 head のレビュー本文確認後にマージ)
 - 記録: `results/_template.json` をコピーして使用
 - issue: `.github/ISSUE_TEMPLATE/change.yml`
 - PR: `.github/pull_request_template.md`
 
-## フォルダ構成 (v0.1.0 構造)
+## フォルダ構成
 
 ```
 [Git管理]
@@ -99,15 +100,19 @@ ps-compose-toolkit/
 │
 ├─ apps/                         ← 業務アプリ層 (apps/<名前>/ を追加するだけで読込まれる)
 │   ├─ hello/                    ← 最小 Application 実例 (docs/new-application-guide.md)
-│   └─ sample/                   ← サンプル業務 (app.json 定義 + Action スクリプト)
+│   ├─ sample/                   ← サンプル業務 (app.json 定義 + Action スクリプト)
+│   └─ rpa-demo/                 ← RPA/UiA 実証 (メモ帳の UIA 自動操作, tools/uia-*.ps1 と使用)
 │
-├─ tests/                        ← セルフチェック (tests/check-*.ps1)
+├─ tests/                        ← セルフチェック 9 種 (check-*.ps1) + run-headless.ps1
 ├─ docs/                         ← 手順・ガイド
-├─ tools/                        ← ビルド用スクリプト (new-dist-manifest.ps1)
+├─ tools/                        ← ビルド/計測/検証スクリプト (new-dist-manifest / probe-ui-freeze / measure-etl / uia-inspect / uia-app)
 ├─ data/                         ← ランタイムデータ
 │   ├─ data.accdb                ← 実 DB (Git 管理外)
 │   └─ README.txt
 │
+├─ results/                      ← 検証記録 JSON (R1〜R3 / リリース検証 / 計測)
+├─ openspec/                     ← OpenSpec 提案・仕様 (AGENTS.md セクション 1.5)
+├─ .github/workflows/            ← CI (tests.yml: headless+GUI / coderabbit-auto-review.yml)
 ├─ MyApp.csproj
 ├─ dev.cmd / pack.cmd / clean.cmd
 ├─ apply.ps1                     ← ワークスペース同期 (配布 ZIP にも同梱)
@@ -119,7 +124,7 @@ ps-compose-toolkit/
 [管理対象外 (apply.ps1 が触らない)]
 ├─ data/*.accdb                  ← 実DB
 ├─ bin/ obj/                     ← MSBuild 中間
-├─ dist/                         ← 配布物 (MyApp_0.1.0.zip + MANIFEST は ZIP 内に同梱)
+├─ dist/                         ← 配布物 (MyApp_X.Y.Z.zip + MANIFEST は ZIP 内に同梱)
 ├─ .backup/                      ← apply.ps1 の退避先
 ├─ .git/                         ← Git
 └─ *.log                         ← ログ
@@ -155,5 +160,5 @@ ps-compose-toolkit/
 `dist\MyApp_X.Y.Z.zip` が出力されます。
 
 ```xml
-<AppVersion>0.1.0</AppVersion>
+<AppVersion>0.2.0</AppVersion>
 ```
