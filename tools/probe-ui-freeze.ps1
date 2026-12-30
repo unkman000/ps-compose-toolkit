@@ -111,7 +111,7 @@ try {
     Add-Type -AssemblyName System.Windows.Forms
     $selected = $false
     for ($attempt = 1; $attempt -le 3 -and -not $selected; $attempt++) {
-        try { $exp.Collapse() } catch { Write-Verbose ('collapse skipped: ' + $_.Exception.Message) }   # ポップアップ未展開時は無視して良い
+        try { $exp.Collapse() } catch { if ($VerbosePreference -ne 'Stop') { Write-Verbose ('collapse skipped: ' + $_.Exception.Message) } }   # ポップアップ未展開時は無視(Stop 指定でも中断させない)
         Start-Sleep -Milliseconds 300
         [void]$cbo.SetFocus()
         Start-Sleep -Milliseconds 300
@@ -160,7 +160,7 @@ while (`$sw.Elapsed.TotalSeconds -lt 600) {
     while ((Get-Date) -lt $wdReady) {
         Start-Sleep -Milliseconds 300
         $n = 0
-        try { $n = @([IO.File]::ReadAllLines($wdFile) | Where-Object { $_ -match '^\d+,[01]$' }).Count } catch { Write-Verbose ('wd file not ready: ' + $_.Exception.Message) }   # まだ書かれていないだけ
+        try { $n = @([IO.File]::ReadAllLines($wdFile) | Where-Object { $_ -match '^\d+,[01]$' }).Count } catch { if ($VerbosePreference -ne 'Stop') { Write-Verbose ('wd file not ready: ' + $_.Exception.Message) } }   # まだ書かれていないだけ
         if ($n -ge 1) { break }
     }
     Write-Host ("watchdog ready (samples=" + $n + ")")
