@@ -70,7 +70,7 @@ function Get-JaViolations {
             if ($script:Whitelist -contains $cp) { continue }
             $kind = $null
             if (Test-InRanges $cp $script:HangulRanges) { $kind = 'ハングル' }
-            elseif (Test-InRanges $cp $script:CjkRanges -and $script:Cp932Strict) {
+            elseif ((Test-InRanges $cp $script:CjkRanges) -and $script:Cp932Strict) {
                 try { [void]$script:Cp932Strict.GetBytes([char]::ConvertFromUtf32($cp)) } catch { $kind = '簡体字専用文字' }
             }
             if ($kind) {
@@ -93,6 +93,9 @@ function Read-FileText {
     if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
         return [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
     }
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+        return [Text.Encoding]::BigEndianUnicode.GetString($bytes, 2, $bytes.Length - 2)
+    }
     try { return (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes) }
     catch {
         if ($script:Cp932) { return $script:Cp932.GetString($bytes) }
@@ -103,10 +106,8 @@ function Read-FileText {
 function Get-GitChangedFiles {
     param([string]$Root)
     $files = @()
-    try {
-        $raw = & git -C $Root status --porcelain=v1 -z
-        if ($LASTEXITCODE -ne 0) { return ,$files }
-    } catch { return ,$files }
+    $raw = & git -C $Root status --porcelain=v1 -z --untracked-files=all
+    if ($LASTEXITCODE -ne 0) { throw "git status に失敗したため走査対象を取得できません(exit $LASTEXITCODE)。ファイルを引数で指定してください" }
     $entries = @(($raw -split "`0") | Where-Object { $_ -ne '' })
     for ($i = 0; $i -lt $entries.Count; $i++) {
         if ($entries[$i].Length -lt 4) { continue }
