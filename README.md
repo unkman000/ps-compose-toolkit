@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File apply.ps1
 | 配布物作成 | `pack.cmd` |
 | 中間ファイル削除 | `clean.cmd` |
 | 孤児ファイル隔離 | `apply.ps1` |
-| ヘッドレス検証一括 | `tests\run-headless.ps1` |
+| ヘッドレス検証一括 | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1` |
 
 `dev.cmd` は `powershell.exe -STA -File framework\scripts\main.ps1` を直接叩くだけ。
 **Launcher.exe ビルド不要、サイクル1秒**。

@@ -82,7 +82,7 @@ UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
 ```
 
-- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 6 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
+- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 7 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
 - `tests/check-*.ps1` は上記 9 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/契約整合(spec↔code)/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
 - テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
@@ -94,11 +94,11 @@ pack.cmd
 ```
 
 - **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.1.0/v0.1.1/v0.2.0 の GitHub Release で実績あり、ZIP 添付)
-- **配布物の展開(`-DryRun`)と起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離は v0.1.0 のリリース検証で確認済み(`results/v0.1.0-release-verification.json`)。別 Windows・クリーン環境での検証は未実施(将来課題)
+- **配布物の展開(`-DryRun`)と展開先からの起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離は v0.1.0 のリリース検証で確認済み(`results/v0.1.0-release-verification.json`)。CI は別 Windows ランナーで毎 PR pack+fresh 展開+`apply.ps1 -DryRun`(Orphans 0/Missing 0)を実行しますが(`.github/workflows/tests.yml`)、**配布 ZIP からの起動は CI では未確認**です
 
 ## 7. このガイドの検証状況
 
 - **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
 - **CI 整備済み**(2026-12-30): 全 PR でヘッドレス検証+GUI 検証が自動実行されます(`.github/workflows/tests.yml`)。v0.2.0 の検証記録: `results/v0.2.0-release-verification.json`
 - それ以前の「実装あり・サンプル動作確認済み」の実績は、開発環境での起動・ジョブ実行(PR #4/#6)に基づきます
-- 別 Windows・クリーン環境での検証は未実施(将来課題)
+- 別 Windows・クリーン環境での検証: CI ランナー(別 Windows)で pack+fresh 展開+apply -DryRun は毎 PR 実施済み。手元の実機での完全な手動検証は未実施(将来課題)
