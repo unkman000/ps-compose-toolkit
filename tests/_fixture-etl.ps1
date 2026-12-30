@@ -10,7 +10,10 @@ if (Test-Path -LiteralPath $fixtureCsv) {
     # 存在だけでなく内容も検証する(計測ツール等が残した別データを誤って使わない)
     try {
         $cur = [IO.File]::ReadAllLines($fixtureCsv)
-        $fixtureOk = ($cur.Count -eq $expected.Count) -and (@(Compare-Object $cur $expected).Count -eq 0)
+        $fixtureOk = ($cur.Count -eq $expected.Count)
+        if ($fixtureOk) {
+            for ($i = 0; $i -lt $cur.Count; $i++) { if ($cur[$i] -cne $expected[$i]) { $fixtureOk = $false; break } }
+        }
     } catch { $fixtureOk = $false }
 }
 if (-not $fixtureOk) {

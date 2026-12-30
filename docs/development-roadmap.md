@@ -32,7 +32,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 3b. Application 単位の部品選択機構 | **未実装=最初の目標には不要・将来の拡張候補** | main.ps1 の固定読込で sample 構築は成立するため |
 | 4. Application 固有処理の実装 | サンプル動作確認済み | actions/ ドットソース読込。作り方指針は `docs/reference/functional-patterns.md` に部分記載 |
 | 5. UI の構築 | サンプル動作確認済み(sample の範囲) | 検索画面等の高度な構成=将来課題 |
-| 6. データ処理・実行制御の構成 | サンプル動作確認済み+**実測済み(2026-12-30)** | 大量データ・非同期を計測: 10,000 行/約 70 秒のジョブで UI 固まり 0%(ウォッチドッグ実測)→ **非同期化は見送り**(`results/measurement-2026-12-30.json`) |
+| 6. データ処理・実行制御の構成 | サンプル動作確認済み+**実測済み(2026-12-30)** | 大量データ・非同期を計測: 10,000 行/約 70 秒のジョブで UI 固まり 0%(ウォッチドッグ実測。`probe-ui-freeze.ps1` は **2 秒未満の停止は検出できない**点に留意)→ **非同期化は見送り**(`results/measurement-2026-12-30.json`) |
 | 7a. テスト資産の存在 | **あり+CI 常設(2026-12-30)** | `tests/check-*.ps1` 9 種(+check-contracts: spec↔code 束縛検査)。全 PR の CI でヘッドレス検証+GUI 検証が自動実行(PR #51)。**UI に依存しないテストは CLI で完結させる**(owner 方針 2026-12-30): ヘッドレス check は CLI のみで完結し、一括実行は `tests/run-headless.ps1`。UI を必要とするテストは check-gui* 系に分離 |
 | 7b. Application の最低限の動作確認手順 | **整備済み・検証済み** | `docs/tool-construction-guide.md` として整備。R1 実証検証(fresh clone)で起動・ジョブ実行・8 テスト全 PASS(結果: `results/r1-guide-verification.json`) |
 | 7c. Application の詳細なテスト設計指針 | 将来課題 | — |
@@ -69,7 +69,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 **完了(2026-12-28)**: 作成手順(`docs/new-application-guide.md`)+最小ツール実例(`apps/hello/`)を整備。第三者がガイドに従い独自アプリを作成し実行できることを検証(`results/r3-minimal-app-verification.json`)。検証はヘッドレス実行(Invoke-Workflow 経由)とアプリ読込まで。
 
-**マイルストーン(2026-12-28)**: **v0.1.0 をリリース**(タグ + GitHub Release、ZIP 添付)。R1〜R3 の到達点をまとめた最初のタグ付き版。追加検証(apply 実行 clean/orphan 隔離、サンプル ETL 一式)も全 pass(`results/v0.1.0-release-verification.json`)。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。この時点では GUI 自動操作は後の spike(PR #53)で実現した。
+**マイルストーン(2026-12-28)**: **v0.1.0 をリリース**(タグ + GitHub Release、ZIP 添付)。R1〜R3 の到達点をまとめた最初のタグ付き版。追加検証(apply 実行 clean/orphan 隔離、サンプル ETL 一式)も全 pass(`results/v0.1.0-release-verification.json`)。ガイド記載の GUI 経由(dev.cmd → ジョブ選択 → 実行)の完全な自動操作は未完走であり、実行エンジンは同一経路のためヘッドレスで代替した(経緯は同記録を参照)。GUI 自動操作(ジョブ一覧→挨拶選択→実行→完了表示)の成功は**この時点(v0.1.0)で記録済み**(`results/v0.1.0-release-verification.json` の GUI 成功経路)。後の spike(PR #53)はヘッドレス起動ワークフロー経由のメモ帳操作であり、アプリの GUI 経由操作の根拠ではない。
 
 **マイルストーン(2026-12-30)**: **v0.2.0 をリリース**。検証の自動化(CI/クリーン環境検証、PR #51)+契約チェッカー(check-contracts、PR #52)+RPA 実証(PR #53)をまとめたマイナーリリース。v0.1.1(CodeFactor 対応、パッチ)を挟む。検証記録: `results/v0.2.0-release-verification.json`。
 
@@ -99,7 +99,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 - **エディタ(候補、owner 指定 2026-12-30)**: アプリ定義(app.json)/ワークフロー定義の編集支援。形態(スタンドアロン GUI/メニュー統合/外部エディタ連携)と対象範囲は採否時に定義
 - **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`
 - 配布運用(7c テスト設計指針、3b App 単位の部品選択機構、別 Windows・クリーン環境検証)
-- 実測は実施済み(2026-12-30): 非同期化は UI 固まり未観測のため**見送り**(判断材料: `results/measurement-2026-12-30.json`)。タイマーは未計測(必要になり次第 `tools/` の計測ツールで実施)
+- 実測は実施済み(2026-12-30): 非同期化は UI 固まり未観測(2 秒未満は検出不可能)のため**見送り**(判断材料: `results/measurement-2026-12-30.json`)。**タイマーは未計測**: 既存の `tools/measure-etl.ps1`/`tools/probe-ui-freeze.ps1` はタイマー計測機能を持たないため、タイマーの計測には計測ツールの新規作成または既存ツールの拡張が必要
 - Phase 2(実業務 Application)移行の判断
 
 ## 見直し方針
