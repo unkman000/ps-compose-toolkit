@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ### Added
 
-- 日本語ドキュメントの言語混入チェック: `tools/check-ja-consistency.ps1`（git 変更ファイル .md/.ps1/.txt を走査し、中国簡体字専用文字/ハングルを高精度検出。常用の共有漢字は誤検出しない（cp932 非対応の JIS X 0213 専用漢字「俱」等は例外的に検出される）。違反時は非ゼロ終了、`-SelfTest` 付き）。コミット前実行は AGENTS.md §3 に追記予定（保護ファイル書込のため承認待ち、本 PR では未反映）
+- 日本語ドキュメントの言語混入チェック: `tools/check-ja-consistency.ps1`（git 変更ファイル .md/.ps1/.txt を走査し、中国簡体字専用文字/ハングルを高精度検出。常用の共有漢字は誤検出しない（cp932 非対応の JIS X 0213 専用漢字 U+4FF1 等は例外的に検出される）。違反時は非ゼロ終了、`-SelfTest` 付き）。コミット前実行は AGENTS.md §3 に追記予定（保護ファイル書込のため承認待ち、本 PR では未反映）
 - `tests/run-headless.ps1`: UI に依存しないテスト(ヘッドレス check 7 種)を CLI で一括実行するツール。失敗時は非ゼロ終了
 - テストフィクスチャの自己修復: `_fixture-etl.ps1` が `data/in/customers.csv` の存在だけでなく内容も検証し、計測ツール等が残した別データを誤使用しないように変更
 - ロードマップ更新: v0.2.0 マイルストーン、RPA 実証、計測結果(非同期化見送り)、新機能候補(エディタ/SQLite)を反映
