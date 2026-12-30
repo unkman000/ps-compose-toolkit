@@ -76,7 +76,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-parse.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 ```
 
-UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます(CI と同経路):
+UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます。CI と同じテストを実行します(判定は終了コード+成功メッセージ、1 件の失敗後も残りは実行続行):
 
 ```bat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
@@ -94,7 +94,7 @@ pack.cmd
 ```
 
 - **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.1.0/v0.1.1/v0.2.0 の GitHub Release で実績あり、ZIP 添付)
-- **配布物の展開・起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離とクリーン環境での起動を確認済み
+- **配布物の展開(`-DryRun`)と起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離は v0.1.0 のリリース検証で確認済み(`results/v0.1.0-release-verification.json`)。別 Windows・クリーン環境での検証は未実施(将来課題)
 
 ## 7. このガイドの検証状況
 
