@@ -67,6 +67,7 @@ sample の workflow `import-customers` は Import→Transfer→Export の 3 ス�
 ```bat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-access.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-apps.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-contracts.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-fileio.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui-data.ps1
@@ -75,9 +76,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-parse.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 ```
 
-- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 6 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
-- `tests/check-*.ps1` は上記 8 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
-- テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
+UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます。CI と同じテストを実行します(判定は終了コード+成功メッセージ、1 件の失敗後も残りは実行続行):
+
+```bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
+```
+
+> **注意(データ書き込み)**: 一括検証は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます。また既存の `data\in\customers.csv` がテスト用フィクスチャと異なる場合、`customers.csv.bak.<時刻>` へ退避されたうえでフィクスチャが配置され(検証後も**復元されません**)、次に顧客取込を実行すると元の CSV ではなくフィクスチャが使われます。元の CSV を使うには、まず現在配置されているフィクスチャの `customers.csv` を削除(または任意の名前に変更)してから、退避された `.bak` ファイルを `customers.csv` に名前を戻してください。
+
+- **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 7 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
+- `tests/check-*.ps1` は上記 9 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/契約整合(spec↔code)/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
+- テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式)。check-access / check-workflow 等の書き込み先は temp accdb・temp CSV ですが、**check-workflow の入力 CSV(`data\in\customers.csv`)はフィクスチャ自己修復によりテスト用フィクスチャへ置き換わります**(次の注意を参照)。また **check-apps は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます**
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
 
 ## 6. パッケージングと配布
@@ -86,11 +95,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 pack.cmd
 ```
 
-- **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.0.8 で実績あり)
-- **注意: 配布物の展開・起動は未検証です。** ZIP に起動用スクリプトが含まれるか、展開先で起動できるかは確認できておらず、これらはロードマップ Phase R2 の検証対象です。本ガイドでは起動方法を断定しないでください(展開・起動の結果が出たら本節と本リポジトリの Issue に記録します)
+- **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.1.0/v0.1.1/v0.2.0 の GitHub Release で実績あり、ZIP 添付)
+- **配布物の展開(`-DryRun`)と展開先からの起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離は v0.1.0 のリリース検証で確認済み(`results/v0.1.0-release-verification.json`)。CI は別 Windows ランナーで毎 PR pack+fresh 展開+`apply.ps1 -DryRun`(Orphans 0/Missing 0)を実行しますが(`.github/workflows/tests.yml`)、**配布 ZIP からの起動は CI では未確認**です
 
 ## 7. このガイドの検証状況
 
 - **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
+- **CI 整備済み**(2026-12-30): 全 PR でヘッドレス検証+GUI 検証が自動実行されます(`.github/workflows/tests.yml`)。v0.2.0 の検証記録: `results/v0.2.0-release-verification.json`
 - それ以前の「実装あり・サンプル動作確認済み」の実績は、開発環境での起動・ジョブ実行(PR #4/#6)に基づきます
-- 別 Windows・クリーン環境での検証は未実施(将来課題)
+- 別 Windows・クリーン環境での検証: CI ランナー(別 Windows)で pack+fresh 展開+apply -DryRun は毎 PR 実施済み。手元の実機での完全な手動検証は未実施(将来課題)
