@@ -100,7 +100,7 @@ ps-compose-toolkit/
 │
 ├─ tests/                        ← セルフチェック 9 種 (check-*.ps1) + run-headless.ps1
 ├─ docs/                         ← 手順・ガイド
-├─ tools/                        ← ビルド/計測/検証スクリプト (new-dist-manifest / probe-ui-freeze / measure-etl / uia-inspect / uia-app)
+├─ tools/                        ← ビルド/計測/検証スクリプト (new-dist-manifest / probe-ui-freeze / measure-etl / uia-inspect / uia-app / check-ja-consistency)
 ├─ data/                         ← ランタイムデータ
 │   ├─ data.accdb                ← 実 DB (Git 管理外)
 │   └─ README.txt
