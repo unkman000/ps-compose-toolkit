@@ -15,5 +15,12 @@ if (Test-Path -LiteralPath $fixtureCsv) {
 }
 if (-not $fixtureOk) {
     New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
+    if (Test-Path -LiteralPath $fixtureCsv) {
+        # 期待と一致しない既存ファイルは消さず、バックアップに退避してからフィクスチャを作る(利用者のデータを守る)
+        $bak = $fixtureCsv + '.bak'
+        if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }
+        Move-Item -LiteralPath $fixtureCsv -Destination $bak -Force
+        Write-Warning ("既存 customers.csv を " + $bak + " に退避してフィクスチャを生成しました")
+    }
     [IO.File]::WriteAllLines($fixtureCsv, $expected)
 }
