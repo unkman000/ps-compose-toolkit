@@ -17,8 +17,8 @@ if (-not $fixtureOk) {
     New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
     if (Test-Path -LiteralPath $fixtureCsv) {
         # 期待と一致しない既存ファイルは消さず、バックアップに退避してからフィクスチャを作る(利用者のデータを守る)
-        $bak = $fixtureCsv + '.bak'
-        # 既存の .bak は上書きする(古い退避を消して現行データを失わない)
+        $bak = '{0}.bak.{1}' -f $fixtureCsv, (Get-Date -Format 'yyyyMMddHHmmss')
+        # 退避名は毎回ユニーク(既存の退避を上書き/削除しない)
         Move-Item -LiteralPath $fixtureCsv -Destination $bak -Force
         Write-Warning ("既存 customers.csv を " + $bak + " に退避してフィクスチャを生成しました")
     }
