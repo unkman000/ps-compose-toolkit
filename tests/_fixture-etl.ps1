@@ -4,15 +4,27 @@
 $ErrorActionPreference = 'Stop'
 $fixtureDir = Join-Path $PSScriptRoot '..\data\in'
 $fixtureCsv = Join-Path $fixtureDir 'customers.csv'
-$expected = @('Name,Amount', '山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999')
+$fileIo = Join-Path $PSScriptRoot '..\framework\scripts\modules\FileIo.psm1'
+$expectedData = @('山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999')
 $fixtureOk = $false
 if (Test-Path -LiteralPath $fixtureCsv) {
-    # 存在だけでなく内容も検証する(計測ツール等が残した別データを誤って使わない)
+    # 存在だけでなく内容も検証する(計測ツール等が残した別データを誤って使わない)。
+    # 利用側(Get-FileRows)と同じ経路で読み、利用側が読めないエンコーディング/壊れた列名を有効と判定しない。
+    Import-Module $fileIo -Force -ErrorAction Stop
     try {
-        $cur = [IO.File]::ReadAllLines($fixtureCsv)
-        $fixtureOk = ($cur.Count -eq $expected.Count)
+        $rows = @(Get-FileRows $fixtureCsv)
+        $fixtureOk = ($rows.Count -eq $expectedData.Count)
         if ($fixtureOk) {
-            for ($i = 0; $i -lt $cur.Count; $i++) { if ($cur[$i] -cne $expected[$i]) { $fixtureOk = $false; break } }
+            $names = @($rows[0].PSObject.Properties.Name)
+            $fixtureOk = ($names.Count -eq 2) -and
+                [string]::Equals($names[0], 'Name', [StringComparison]::Ordinal) -and
+                [string]::Equals($names[1], 'Amount', [StringComparison]::Ordinal)
+        }
+        if ($fixtureOk) {
+            for ($i = 0; $i -lt $expectedData.Count; $i++) {
+                $line = ([string]$rows[$i].Name) + ',' + ([string]$rows[$i].Amount)
+                if (-not [string]::Equals($line, $expectedData[$i], [StringComparison]::Ordinal)) { $fixtureOk = $false; break }
+            }
         }
     } catch { $fixtureOk = $false }
 }
@@ -28,5 +40,5 @@ if (-not $fixtureOk) {
         Move-Item -LiteralPath $fixtureCsv -Destination $bak -Force
         Write-Warning ("既存 customers.csv を " + $bak + " に退避してフィクスチャを生成しました")
     }
-    [IO.File]::WriteAllLines($fixtureCsv, $expected)
+    [IO.File]::WriteAllLines($fixtureCsv, (@('Name,Amount') + $expectedData))
 }
