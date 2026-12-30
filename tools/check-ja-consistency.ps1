@@ -18,7 +18,7 @@ param(
 )
 
 # 日本語に使われない簡体字専用文字(共享漢字は除外: 的/失/会/来/内/後/種/類/実/現等)
-$script:SimplifiedOnly = '风险实现现门开论测试验变们为发时问间这种类证说对过还车马龙电头请买乐从给个'
+$script:SimplifiedOnly = '风险实现现门开论测试验变们为发时问间这种类证说对过还车马龙电头请买乐从给'
 
 function Get-ConsistencyHits {
     param([string]$Line)
@@ -39,6 +39,7 @@ if ($SelfTest) {
         @{ Text = 'リスクと損失の実装'; Expect = 0 }
         @{ Text = '这边の风险'; Expect = 1 }
         @{ Text = '说对过还'; Expect = 1 }
+        @{ Text = '二个'; Expect = 0 }                       # 个は日本語古文書の箇の異体字(誤検出しない)
         @{ Text = '감사합니다'; Expect = 1 }                     # ハングル(NFC)
         @{ Text = $nfdHangul; Expect = 1 }                      # ハングル(NFD分解形)
         @{ Text = ''; Expect = 0 }
@@ -52,7 +53,8 @@ if ($SelfTest) {
     if ($fail -eq 0) { Write-Host 'SelfTest: PASS'; exit 0 } else { Write-Host "SelfTest: $fail FAIL"; exit 1 }
 }
 
-$selfFull = [System.IO.Path]::GetFullPath($PSCommandPath)
+# GetFullPath はプロセス基準で Set-Location とズレるため、PowerShell の現在位置基準の Resolve-Path を使う
+$selfFull = (Resolve-Path -LiteralPath $PSCommandPath -ErrorAction Stop).Path
 
 if ($Files.Count -eq 0) {
     $root = git rev-parse --show-toplevel 2>$null
@@ -80,7 +82,7 @@ if ($Files.Count -eq 0) {
 }
 
 # スクリプト自身は対象外(検出用リテラル自体が誤検出になるため)
-$Files = @($Files | Where-Object { [System.IO.Path]::GetFullPath($_) -ne $selfFull })
+$Files = @($Files | Where-Object { (Resolve-Path -LiteralPath $_ -ErrorAction SilentlyContinue).Path -ne $selfFull })
 
 $violations = 0
 foreach ($f in $Files) {
