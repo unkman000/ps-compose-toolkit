@@ -82,9 +82,11 @@ UI 非依存の 7 種(check-contracts 含む)は CLI で一括実行できます
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
 ```
 
+> **注意(データ書き込み)**: 一括検証は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます。また既存の `data\in\customers.csv` がテスト用フィクスチャと異なる場合、`customers.csv.bak.<時刻>` へ退避されたうえでフィクスチャが配置され(検証後も**復元されません**)、次に顧客取込を実行すると元の CSV ではなくフィクスチャが使われます。元の CSV を使うには、退避された `.bak` ファイルを `customers.csv` に名前を戻してください。
+
 - **`check-gui.ps1` / `check-gui-data.ps1` は稼働中のアプリウィンドウを UIA で操作します**。事前に `dev.cmd` でアプリを起動したままにしてから実行してください(他の 7 種は単独実行可。`check-gui.ps1` はジョブの「実行」をクリックするため、実行中のジョブに注意)。**`check-gui-data.ps1` を実行する前に、メイン画面のテーブル一覧で「顧客」を選択しておいてください**(「都道府県」が選択されたままでは失敗します。テスト自身はテーブルを選択しません)
 - `tests/check-*.ps1` は上記 9 種すべてが Platform のセルフチェックです(それぞれ Access 接続/apps 読込/契約整合(spec↔code)/ファイル IO/GUI 起動/GUI データ/ログ/パース/ワークフローを検証)
-- テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式、temp accdb を使用して実環境に影響しません)
+- テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式)。check-access 等は temp accdb を使いますが、**check-apps / check-workflow は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます**(次の注意を参照)
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
 
 ## 6. パッケージングと配布
