@@ -64,6 +64,8 @@ powershell -ExecutionPolicy Bypass -File apply.ps1
 | 孤児ファイル隔離 | `apply.ps1` |
 | ヘッドレス検証一括 | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1` |
 
+> **注意**: この検証は実 `data\data.accdb` と `data\out\customers_result.csv` に書き込み、`data\in\customers.csv` をテスト用フィクスチャに置き換えます。元の CSV は `.bak` に退避されますが、自動では復元されません。隔離コピーで実行するか、[docs/tool-construction-guide.md](./docs/tool-construction-guide.md) の「注意(データ書き込み)」と復元手順を確認してください。
+
 `dev.cmd` は `powershell.exe -STA -File framework\scripts\main.ps1` を直接叩くだけ。
 **Launcher.exe ビルド不要、サイクル1秒**。
 
