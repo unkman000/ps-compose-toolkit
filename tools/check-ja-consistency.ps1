@@ -41,8 +41,8 @@ $script:Extensions = @('.md', '.ps1', '.txt')
 # ハングル(音節+字母+互換) / 漢字対象範囲(CJK統合漢字 本体+拡張A〜C)
 $script:HangulRanges = @(@(0x1100, 0x11FF), @(0x3130, 0x318F), @(0xA960, 0xA97F), @(0xAC00, 0xD7A3), @(0xD7B0, 0xD7FF))
 $script:CjkRanges = @(@(0x3400, 0x4DBF), @(0x4E00, 0x9FFF), @(0x20000, 0x2A6DF), @(0x2A700, 0x2EBEF))
-# 非JISだが日本語として正当な例外的漢字(氏名等)の誤検出防止ホワイトリスト
-$script:Whitelist = @(0x20BB7)   # 𠮷
+# 非JISだが日本語として正当な例外的漢字(氏名・旧字体等)の誤検出防止ホワイトリスト
+$script:Whitelist = @(0x20BB7, 0x20B9F, 0x5861, 0x525D, 0x9830, 0x7626)   # 𠮷 𠮟 塡 剝 頰 瘦
 
 function Test-InRanges {
     param([int]$Cp, [object[]]$Ranges)
@@ -136,28 +136,34 @@ function Assert-Case {
     else { Write-Host ("FAIL  " + $Name) -ForegroundColor Red; $script:SelfFailures++ }
 }
 
+function ConvertFrom-CodePoints {
+    # コードポイント配列から文字列を構築(SelfTest フィクスチャ用。混入文字をリテラルで書くと本ツールの自己走査で違反検出されるため)
+    param([int[]]$CodePoints)
+    return -join ($CodePoints | ForEach-Object { [char]::ConvertFromUtf32($_) })
+}
+
 if ($SelfTest) {
     $script:SelfFailures = 0
     # (1) 機構前提: 共有漢字は cp932 で符号化でき、簡体字専用文字はできない
     $ok = ($null -ne $script:Cp932Strict)
     try { [void]$script:Cp932Strict.GetBytes('意図的'); $ok = $ok -and $true } catch { $ok = $false }
-    try { [void]$script:Cp932Strict.GetBytes('们'); $ok = $false } catch { }
+    try { [void]$script:Cp932Strict.GetBytes((ConvertFrom-CodePoints @(0x4EEC))); $ok = $false } catch { }
     Assert-Case '前提: cp932 で共有漢字=符号化可/簡体字専用=不可' $ok
     # (2) 検出力: 簡体字文
-    $v = Get-JaViolations '他们说这个软件很好用。'
-    Assert-Case ('検出: 簡体字文(検出 {0} 件, 们 を含む)' -f $v.Count) ($v.Count -ge 2 -and ($v | Where-Object { $_.CodePoint -eq 0x4EEC }))
+    $v = Get-JaViolations (ConvertFrom-CodePoints @(0x4ED6, 0x4EEC, 0x8BF4, 0x8FD9, 0x4E2A, 0x8F6F, 0x4EF6, 0x5F88, 0x597D, 0x7528, 0x3002))
+    Assert-Case ('検出: 簡体字文(検出 {0} 件, U+4EEC を含む)' -f $v.Count) ($v.Count -ge 2 -and ($v | Where-Object { $_.CodePoint -eq 0x4EEC }))
     # (3) 検出力: ハングル文
-    $v = Get-JaViolations '한국어 텍스트입니다'
+    $v = Get-JaViolations (ConvertFrom-CodePoints @(0xD55C, 0xAD6D, 0xC5B4, 0x20, 0xD14D, 0xC2A4, 0xD2B8, 0xC785, 0xB2C8, 0xB2E4))
     Assert-Case ('検出: ハングル文(検出 {0} 件)' -f $v.Count) ($v.Count -ge 2)
     # (4) 非誤検出: クリーンな日本語(共有漢字)
     $v = Get-JaViolations '意図的な共有漢字の確認: 会社・図書館・学校・的確・転機々々。カタカナと漢字、日本語の文章。「引用符」やＯＫ(全角)も混在。'
     Assert-Case ('非誤検出: クリーンな日本語(検出 {0} 件)' -f $v.Count) ($v.Count -eq 0)
     # (5) 非誤検出: ホワイトリスト(サロゲートペア)
-    $v = Get-JaViolations '𠮷野家は日本語の氏名等で使う例外的漢字'
-    Assert-Case '非誤検出: ホワイトリスト(𠮷 U+20BB7)' ($v.Count -eq 0)
+    $v = Get-JaViolations ((ConvertFrom-CodePoints @(0x20BB7, 0x20B9F, 0x5861, 0x525D, 0x9830, 0x7626)) + '野家は日本語の氏名等で使う例外的漢字')
+    Assert-Case '非誤検出: ホワイトリスト(𠮷/𠮟/塡/剝/頰/瘦)' ($v.Count -eq 0)
     # (6) E2E: UTF-8(BOM) ファイル読込+行番号
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('ja-check-' + [Guid]::NewGuid().ToString('N') + '.md')
-    [IO.File]::WriteAllText($tmp, "一行目は日本語`r`n二行目に们が混入`r`n", (New-Object Text.UTF8Encoding($true)))
+    [IO.File]::WriteAllText($tmp, ("一行目は日本語`r`n二行目に{0}が混入`r`n" -f (ConvertFrom-CodePoints @(0x4EEC))), (New-Object Text.UTF8Encoding($true)))
     $v = Get-JaViolations (Read-FileText $tmp)
     Assert-Case ('E2E: UTF-8 読込+行番号(検出 {0} 件)' -f $v.Count) ($v.Count -eq 1 -and $v[0].Line -eq 2)
     Remove-Item -LiteralPath $tmp -Force
