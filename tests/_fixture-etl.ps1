@@ -4,7 +4,16 @@
 $ErrorActionPreference = 'Stop'
 $fixtureDir = Join-Path $PSScriptRoot '..\data\in'
 $fixtureCsv = Join-Path $fixtureDir 'customers.csv'
-if (!(Test-Path -LiteralPath $fixtureCsv)) {
+$expected = @('Name,Amount', '山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999')
+$fixtureOk = $false
+if (Test-Path -LiteralPath $fixtureCsv) {
+    # 存在だけでなく内容も検証する(計測ツール等が残した別データを誤って使わない)
+    try {
+        $cur = [IO.File]::ReadAllLines($fixtureCsv)
+        $fixtureOk = ($cur.Count -eq $expected.Count) -and (@(Compare-Object $cur $expected).Count -eq 0)
+    } catch { $fixtureOk = $false }
+}
+if (-not $fixtureOk) {
     New-Item -ItemType Directory -Path $fixtureDir -Force | Out-Null
-    [IO.File]::WriteAllLines($fixtureCsv, @('Name,Amount', '山田太郎,1234.5', '鈴木花子,10', '佐藤一郎,abc', ',999'))
+    [IO.File]::WriteAllLines($fixtureCsv, $expected)
 }
