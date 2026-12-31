@@ -48,7 +48,10 @@ if ($SelfTest) {
         @{ Text = '감사합니다'; Expect = 1 }                     # ハングル(NFC)
         @{ Text = $nfdHangul; Expect = 1 }                      # ハングル(NFD分解形)
         @{ Text = 'ㅋㅋㅋ'; Expect = 1 }                        # ハングル互換字母(U+314B)
-        @{ Text = ([char]0x1100 + [char]0x1161); Expect = 1 }   # ハングル単独字母(U+1100/U+1161)
+        @{ Text = ([char]0x1100); Expect = 1 }   # ハングル単独字母(U+1100:合成されず単独で判定)
+        @{ Text = ([char]0x1161); Expect = 1 }   # ハングル単独字母(U+1161)
+        @{ Text = ([char]0xA960); Expect = 1 }   # ハングル拡張字母A(U+A960)
+        @{ Text = ([char]0xD7B0); Expect = 1 }   # ハングル拡張字母B(U+D7B0)
         @{ Text = ''; Expect = 0 }
     )
     $fail = 0
