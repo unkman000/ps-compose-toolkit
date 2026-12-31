@@ -26,20 +26,9 @@ if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 2)) {
 }
 'closed-wait OK: nonexistent window -> true'
 
-# --- 4) Needle はワイルドカードではなくリテラル部分文字列として照合する ---
-$m = Get-Module UiaRpa
-if (-not (& $m { Test-RpaNameMatch -Name 'rpa[1] - Notepad' -Needle 'rpa[1]' })) {
-    throw 'literal needle rpa[1] did not match (wildcard regression?)'
-}
-if (& $m { Test-RpaNameMatch -Name 'rpa1 - Notepad' -Needle 'rpa[1]' }) {
-    throw 'needle rpa[1] matched rpa1 (wildcard characters interpreted)'
-}
-'literal needle OK: rpa[1] matches only the literal title'
-
-# --- 5) 列挙失敗は「閉じた」と判定しない(スタブ検証: 実際の UIA は使わない) ---
+# --- 4) リテラル照合と列挙失敗を、別プロセスの UIA 代替ルートで検証する ---
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tests\check-uia-enum-fail.ps1')
-if ($LASTEXITCODE -ne 0) { throw 'enumeration-failure stub test failed' }
-'wait-fail OK: enumeration failure did not report closed'
+if ($LASTEXITCODE -ne 0) { throw 'UIA lookup fixture test failed' }
 
 ''
 'check-uia: ALL PASS'

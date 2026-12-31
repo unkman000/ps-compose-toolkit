@@ -20,9 +20,14 @@
 function script:Import-UiaAssembly {
     # 遅延読込: 型が未解決ならだけ Add-Type(冪等)。非 RPA 経路では呼ばれない。
     if (-not ('System.Windows.Automation.AutomationElement' -as [type])) {
-        Add-Type -AssemblyName UIAutomationClient
-        Add-Type -AssemblyName UIAutomationTypes
+        Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+        Add-Type -AssemblyName UIAutomationTypes -ErrorAction Stop
     }
+}
+
+function Get-UiaRootElement {
+    Import-UiaAssembly
+    return [System.Windows.Automation.AutomationElement]::RootElement
 }
 
 function Test-RpaNameMatch {
@@ -54,10 +59,9 @@ function Get-RpaWindowByTitle {
       System.Windows.Automation.AutomationElement の配列(該当なしなら空配列)
     #>
     param([Parameter(Mandatory = $true)][string]$Needle)
-    Import-UiaAssembly
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
     $hits = @()
     try {
+        $root = Get-UiaRootElement
         $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
         foreach ($w in $windows) {
             try {
@@ -69,7 +73,7 @@ function Get-RpaWindowByTitle {
             }
         }
     }
-    catch [System.Windows.Automation.ElementNotAvailableException] {
+    catch {
         # 列挙自体の失敗を「該当なし」として扱わない(空配列=閉じた の誤判定を防ぐ)
         throw ("UIA ウィンドウ列挙に失敗しました: " + $_.Exception.Message)
     }

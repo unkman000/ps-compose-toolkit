@@ -124,9 +124,14 @@ $win = @(Get-RpaWindowByTitle -Needle $marker)[0]   # 0 件なら Index 例外�
 $edit = Get-RpaTextTarget -Window $win
 if (-not $edit) { throw 'text target not found' }
 $vp = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-$vp.SetValue('hello from UiaRpa')        # 書き込み
-$vp.Current.Value                        # 読み返し
-# 実運用では元の内容に戻してから Close する(未保存のまま閉じない)
+$original = $vp.Current.Value
+try {
+    $vp.SetValue('hello from UiaRpa')    # 書き込み
+    $vp.Current.Value                   # 読み返し
+}
+finally {
+    $vp.SetValue($original)             # Close の前に元の内容に戻す
+}
 $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
 if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window did not close cleanly' }
 ```
@@ -140,7 +145,7 @@ if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window d
 - **画面(デスクトップセッション)が必要**。画面ロック中でも UIA 読取は可(実測済み)。
 - **Win11 のメモ帳は MSIX アプリ**: 起動元プロセスとウィンドウ保持プロセスが異なるため pid ベース探索は使えない。タイトル/クラスでの UIA 探索が定石。
 
-具体例は `apps/rpa-demo` にある(メモ帳を起動 → ValuePattern で書き込み → 読み返し一致 → 元に戻してクリーンに閉じる)。モジュール単位の検証は `tests/check-uia.ps1` と `tests/check-uia-enum-fail.ps1`(デスクトップセッションが必要で、CI では gui-spike ジョブで実行)。
+具体例は `apps/rpa-demo` にある(メモ帳を起動 → ValuePattern で書き込み → 読み返し一致 → 元に戻してクリーンに閉じる)。モジュール単位の検証は `tests/check-uia.ps1` と `tests/check-uia-enum-fail.ps1` で行います。実際の UIA 列挙を含む `check-uia.ps1` はデスクトップセッションが必要なため、CI の gui-spike ジョブで実行します(代替ルートによる検証も子プロセスで実行)。
 
 ## 8. このガイドの検証状況
 
