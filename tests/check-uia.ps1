@@ -36,13 +36,9 @@ if (& $m { Test-RpaNameMatch -Name 'rpa1 - Notepad' -Needle 'rpa[1]' }) {
 }
 'literal needle OK: rpa[1] matches only the literal title'
 
-# --- 5) 列挙失敗は「閉じた」と判定しない(Wait が $true を返さない) ---
-& $m {
-    function Find-RpaWindow { param([string]$Needle) throw [System.InvalidOperationException]::new('simulated enumeration failure') }
-}
-if ((Wait-RpaWindowClosed -Needle 'x' -TimeoutSec 1)) {
-    throw 'Wait-RpaWindowClosed returned true on enumeration failure'
-}
+# --- 5) 列挙失敗は「閉じた」と判定しない(スタブ検証: 実際の UIA は使わない) ---
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tests\check-uia-enum-fail.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'enumeration-failure stub test failed' }
 'wait-fail OK: enumeration failure did not report closed'
 
 ''
