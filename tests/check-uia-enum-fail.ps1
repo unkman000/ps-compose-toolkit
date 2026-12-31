@@ -1,49 +1,30 @@
-# tests/check-uia-enum-fail.ps1 - UiaRpa.psm1 の「列挙失敗」経路のスタブ検証(UI 起動なし)
-# 実際の UIA ツリーは使わず、System.Windows.Automation の最小スタブを定義して
-# 列挙が ElementNotAvailableException を投げる状況を作る。
-# 期待: Find-RpaWindow は空配列を返さず例外を投げ、Wait-RpaWindowClosed は $true を返さない。
+# tests/check-uia-enum-fail.ps1 - UiaRpa.psm1 の「列挙失敗」経路の故障注入検証(UI 起動なし)
+# モジュールの照合行を throw に置き換えた一時コピーを読み込み、Find が空配列を返さず
+# 例外を投げ、Wait が $true を返さず $false を返すことを確認する。
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
-using System;
-using System.Collections;
-using System.Collections.Generic;
-
-namespace System.Windows.Automation {
-    public enum TreeScope { Children = 0, Descendants = 1 }
-    public class Condition {
-        public static Condition TrueCondition = new TrueCondition();
-        private sealed class TrueCondition : Condition { }
-    }
-    public class ElementNotAvailableException : Exception {
-        public ElementNotAvailableException() : base("simulated enumeration failure") { }
-    }
-    public class AutomationElementCollection : IEnumerable<AutomationElement> {
-        public IEnumerator<AutomationElement> GetEnumerator() {
-            throw new ElementNotAvailableException();
-        }
-        IEnumerator IEnumerable.GetEnumerator() {
-            return GetEnumerator();
-        }
-    }
-    public class AutomationElement {
-        public static AutomationElement RootElement = new AutomationElement();
-        public AutomationElementCollection FindAll(TreeScope scope, Condition condition) {
-            return new AutomationElementCollection();
-        }
-    }
-}
-'@
 $root = Split-Path $PSScriptRoot -Parent
-Import-Module (Join-Path $root "framework\scripts\modules\UiaRpa.psm1") -Force
-
-$threw = $false
+$modulePath = Join-Path $root 'framework\scripts\modules\UiaRpa.psm1'
+$src = Get-Content -LiteralPath $modulePath -Raw
+$target = 'if (Test-RpaNameMatch -Name $w.Current.Name -Needle $Needle) { $hits += $w }'
+if ($src.IndexOf($target) -lt 0) { throw "fixture: target line not found in $modulePath" }
+$src = $src.Replace($target, "throw 'simulated enumeration failure'")
+$tmp = Join-Path $env:TEMP ('uia-rpa-enum-fail-{0}.psm1' -f [guid]::NewGuid().ToString('N'))
+Set-Content -LiteralPath $tmp -Value $src -Encoding UTF8
 try {
-    $null = Find-RpaWindow -Needle 'x'
-} catch {
-    $threw = $true
-}
-if (-not $threw) { throw 'Find-RpaWindow returned instead of throwing on enumeration failure' }
+    Import-Module $tmp -Force
 
-$closed = Wait-RpaWindowClosed -Needle 'x' -TimeoutSec 1
-if ($closed -ne $false) { throw "Wait-RpaWindowClosed returned $closed on enumeration failure (expected false)" }
-Write-Host 'enum-fail OK: enumeration failure propagates / no false closed'
+    $threw = $false
+    try {
+        $null = Find-RpaWindow -Needle 'x'
+    } catch {
+        $threw = $true
+    }
+    if (-not $threw) { throw 'Find-RpaWindow returned instead of throwing on enumeration failure' }
+
+    $closed = Wait-RpaWindowClosed -Needle 'x' -TimeoutSec 1
+    if ($closed -ne $false) { throw "Wait-RpaWindowClosed returned $closed on enumeration failure (expected false)" }
+    Write-Host 'enum-fail OK: enumeration failure propagates / no false closed'
+}
+finally {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+}
