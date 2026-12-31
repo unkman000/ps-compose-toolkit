@@ -23,12 +23,28 @@ function script:Ensure-UiaAssembly {
     }
 }
 
+function Test-RpaNameMatch {
+    <#
+    .SYNOPSIS
+      ウィンドウ名に Needle がリテラルな部分文字列として含まれるか(ワイルドカード解釈なし)
+    .DESCRIPTION
+      -like は Needle 内の [] * ? をワイルドカードとして解釈するため使わない。
+      部分一致は OrdinalIgnoreCase の IndexOf で判定する(例: Needle 'rpa[1]' は 'rpa[1] - Notepad' にのみ一致)。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$Needle
+    )
+    return ($Name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+
 function Find-RpaWindow {
     <#
     .SYNOPSIS
       タイトル部分一致でウィンドウを列挙探索する(PropertyCondition は完全一致のため列挙して絞り込む)
     .DESCRIPTION
       列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする。
+      列挙自体(FindAll)の失敗は例外として伝播する(空配列にしない: 閉じたと誤判定しないため)。
     .PARAMETER Needle
       ウィンドウタイトルに含む部分文字列(一意マーカーを推奨)
     .OUTPUTS
@@ -40,7 +56,7 @@ function Find-RpaWindow {
     $hits = @()
     foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
         try {
-            if ($w.Current.Name -like ("*" + $Needle + "*")) { $hits += $w }
+            if (Test-RpaNameMatch -Name $w.Current.Name -Needle $Needle) { $hits += $w }
         }
         catch [System.Windows.Automation.ElementNotAvailableException] {
             continue
@@ -81,6 +97,7 @@ function Wait-RpaWindowClosed {
     .DESCRIPTION
       期限内にウィンドウが消えた場合のみ $true。タイムアウトしても $false を返し、
       呼び出し側で「閉じ損ねて残った」ことを判定できるようにする(強制終了はしない)。
+      列挙に失敗した場合は「閉じた」と判定しない(期限まで再試行し、確認できなければ $false)。
     .PARAMETER Needle
       Find-RpaWindow と同じマーカー部分文字列
     .PARAMETER TimeoutSec
@@ -95,7 +112,13 @@ function Wait-RpaWindowClosed {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 300
-        if (-not @(Find-RpaWindow -Needle $Needle).Count) { return $true }
+        try {
+            if (-not @(Find-RpaWindow -Needle $Needle).Count) { return $true }
+        }
+        catch {
+            # 列挙失敗は「ウィンドウなし=閉じた」の証拠にしない。期限まで再試行し、
+            # 最後まで確認できなければ $false(呼び出し側は失敗として扱う)。
+        }
     }
     return $false
 }

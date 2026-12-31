@@ -12,8 +12,8 @@
 ## 3. ドキュメントとテスト
 
 - [x] 3.1 `docs/tool-construction-guide.md` に「UiA ヘルパー」節を追加
-- [x] 3.2 `tests/check-uia.ps1` を追加し `tests/run-headless.ps1` に登録(7 種→8 種)
-- [x] 3.3 ヘッドレス 8 種 ALL PASS + rpa-demo エンドツーエンド(Invoke-Workflow 経由)PASS
+- [x] 3.2 `tests/check-uia.ps1` を追加し `tests/run-headless.ps1` に登録(7 種→8 種)。CI は `gui-spike` ジョブで `check-uia.ps1` を実行
+- [x] 3.3 ヘッドレス 8 種 ALL PASS + gui-spike の check-uia PASS + rpa-demo エンドツーエンド(Invoke-Workflow 経由)PASS
 
 ## 4. 配布
 

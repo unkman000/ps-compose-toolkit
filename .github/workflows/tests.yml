@@ -1,6 +1,6 @@
 # CI: クリーン Windows 環境でのテスト + 配布検証 (ロードマップ 7a / 別環境検証の第一弾)
 # - headless: チェック7種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
-# - gui-spike: ランナーの GUI セッションで WPF アプリ + UIA テストが動くかの実証(結果を記録してから必須化を判断)
+# - gui-spike: ランナーの GUI セッションで WPF アプリ + UIA モジュール check(check-uia)を実行(必須)
 name: tests
 
 on:
@@ -111,3 +111,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "check-gui failed (exit $LASTEXITCODE)" }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-gui-data.ps1
           if ($LASTEXITCODE -ne 0) { throw "check-gui-data failed (exit $LASTEXITCODE)" }
+
+      - name: Run check-uia (UiaRpa module - literal needle + close confirmation)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-uia.ps1
+          if ($LASTEXITCODE -ne 0) { throw "check-uia failed (exit $LASTEXITCODE)" }
