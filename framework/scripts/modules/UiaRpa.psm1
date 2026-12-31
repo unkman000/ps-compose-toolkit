@@ -50,9 +50,9 @@ function Get-RpaWindowByTitle {
     .SYNOPSIS
       タイトル部分一致でウィンドウを列挙探索する(PropertyCondition は完全一致のため列挙して絞り込む)
     .DESCRIPTION
-      列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする。
-      列挙そのものが失敗した場合は空配列(該当なし)にせず、例外を伝播する
-      (Wait-RpaWindowClosed が「閉じた」と誤判定しないようにする)。
+      列挙中に閉じたウィンドウは名前読取で ElementNotAvailable になるためスキップする。
+      列挙そのもの、またはウィンドウ名の読取が他の理由で失敗した場合は空配列(該当なし)にせず、
+      例外を伝播する(Wait-RpaWindowClosed が「閉じた」と誤判定しないようにする)。
     .PARAMETER Needle
       ウィンドウタイトルに含む部分文字列(ワイルドカードではなくリテラルとして照合。一意マーカーを推奨)
     .OUTPUTS
@@ -66,7 +66,9 @@ function Get-RpaWindowByTitle {
         foreach ($w in $windows) {
             try {
                 # リテラル部分一致(ワイルドカード解釈なし)は Test-RpaNameMatch に集約
-                if (Test-RpaNameMatch -Name $w.Current.Name -Needle $Needle) { $hits += $w }
+                # Name プロパティは例外を $null として抑制するため、GetCurrentPropertyValue で明示的に取得する
+                $name = [string]$w.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::NameProperty)
+                if (Test-RpaNameMatch -Name $name -Needle $Needle) { $hits += $w }
             }
             catch [System.Windows.Automation.ElementNotAvailableException] {
                 continue

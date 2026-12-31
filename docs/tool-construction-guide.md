@@ -106,7 +106,7 @@ UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するための
 
 | 関数 | 役割 |
 |---|---|
-| `Get-RpaWindowByTitle -Needle <部分文字列>` | タイトル部分一致でウィンドウを列挙探索(配列を返すため呼び出し側は `@()` で包む)。`Needle` はリテラルな部分文字列(IndexOf、`[]` `*` `?` をワイルドカードとして解釈しない)。列挙中に閉じたウィンドウ(ElementNotAvailable)はスキップし、列挙自体の失敗は例外として伝播 |
+| `Get-RpaWindowByTitle -Needle <部分文字列>` | タイトル部分一致でウィンドウを列挙探索(配列を返すため呼び出し側は `@()` で包む)。`Needle` はリテラルな部分文字列(IndexOf、`[]` `*` `?` をワイルドカードとして解釈しない)。列挙中に閉じたウィンドウ(ElementNotAvailable)はスキップし、列挙や名前の読取の失敗は例外として伝播 |
 | `Get-RpaTextTarget -Window $win` | ControlType(Document/Edit)で編集領域を特定(ロケール非依存・Name 非依存)。見つからなければ `$null` |
 | `Wait-RpaWindowClosed -Needle <部分文字列> [-TimeoutSec 5]` | 期限付きのクローズ確認。期限内に閉じた場合のみ `$true`。列挙に失敗した場合は「閉じた」と判定せず、期限まで再試行して `$false` |
 
@@ -141,7 +141,7 @@ if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window d
 - **マーカー分離**: ウィンドウタイトルに一意マーカー(例: GUID)を付け、同種の他のウィンドウに触れないようにする。
 - **ロケール非依存**: 編集領域は Name ではなく ControlType(新メモ帳=Document、クラシック=Edit)+ ValuePattern で特定する。
 - **UIA アセンブリは遅延読込**: `UIAutomationClient`/`UIAutomationTypes` はヘルパー内の関数呼び出しで Add-Type するため、モジュール読込や非 RPA の App 起動に影響しない。
-- **照合と失敗時**: `Needle` はリテラルな部分文字列として照合する(`-like` のワイルドカード解釈なし。例: タイトルに `rpa[1]` があっても `rpa[1]` で一致)。`Get-RpaWindowByTitle` は列挙に失敗したら例外を伝播し、`Wait-RpaWindowClosed` は「閉じた」と判定しない(期限まで再試行し、確認できなければ `$false`)。
+- **照合と失敗時**: `Needle` はリテラルな部分文字列として照合する(`-like` のワイルドカード解釈なし。例: タイトルに `rpa[1]` があっても `rpa[1]` で一致)。`Get-RpaWindowByTitle` は列挙やウィンドウ名の読取に失敗したら例外を伝播し、`Wait-RpaWindowClosed` は「閉じた」と判定しない(期限まで再試行し、確認できなければ `$false`)。名前読取の `ElementNotAvailableException`(消えたウィンドウ)はスキップする。
 - **画面(デスクトップセッション)が必要**。画面ロック中でも UIA 読取は可(実測済み)。
 - **Win11 のメモ帳は MSIX アプリ**: 起動元プロセスとウィンドウ保持プロセスが異なるため pid ベース探索は使えない。タイトル/クラスでの UIA 探索が定石。
 
