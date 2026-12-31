@@ -9,13 +9,14 @@
   モジュール読込自体は非 RPA の App 起動に影響しない。
   安全設計(spike 踏襲): プロセスの強制終了は行わない(利用者の未保存編集を守る)。
   クローズ確認は期限付きpolling で、期限内に閉じた場合のみ true を返す。
+  列挙に失敗した場合は $true(閉じた)とせず、例外を伝播する。
 .EXAMPLE
   Find-RpaWindow -Needle 'rpa-spike-abcd1234'
   Get-RpaTextTarget -Window $win
   Wait-RpaWindowClosed -Needle 'rpa-spike-abcd1234' -TimeoutSec 5
 #>
 
-function script:Ensure-UiaAssembly {
+function script:Import-UiaAssembly {
     # 遅延読込: 型が未解決ならだけ Add-Type(冪等)。非 RPA 経路では呼ばれない。
     if (-not ('System.Windows.Automation.AutomationElement' -as [type])) {
         Add-Type -AssemblyName UIAutomationClient
@@ -32,7 +33,7 @@ function Test-RpaNameMatch {
       部分一致は OrdinalIgnoreCase の IndexOf で判定する(例: Needle 'rpa[1]' は 'rpa[1] - Notepad' にのみ一致)。
     #>
     param(
-        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Name,
         [Parameter(Mandatory = $true)][string]$Needle
     )
     return ($Name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
@@ -43,23 +44,33 @@ function Find-RpaWindow {
     .SYNOPSIS
       タイトル部分一致でウィンドウを列挙探索する(PropertyCondition は完全一致のため列挙して絞り込む)
     .DESCRIPTION
-      列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする。
-      列挙自体(FindAll)の失敗は例外として伝播する(空配列にしない: 閉じたと誤判定しないため)。
-    .PARAMETER Needle
-      ウィンドウタイトルに含む部分文字列(一意マーカーを推奨)
-    .OUTPUTS
-      System.Windows.Automation.AutomationElement の配列(該当なしなら空配列)
-    #>
-    param([Parameter(Mandatory = $true)][string]$Needle)
-    Ensure-UiaAssembly
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $hits = @()
-    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+          列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする。
+          列挙そのものが失敗した場合は空配列(該当なし)にせず、例外を伝播する
+          (Wait-RpaWindowClosed が「閉じた」と誤判定しないようにする)。
+        .PARAMETER Needle
+          ウィンドウタイトルに含む部分文字列(ワイルドカードではなくリテラルとして照合。一意マーカーを推奨)
+        .OUTPUTS
+          System.Windows.Automation.AutomationElement の配列(該当なしなら空配列)
+        #>
+        param([Parameter(Mandatory = $true)][string]$Needle)
+        Import-UiaAssembly
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $hits = @()
         try {
-            if (Test-RpaNameMatch -Name $w.Current.Name -Needle $Needle) { $hits += $w }
+            $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($w in $windows) {
+                try {
+                    # -like は Needle をワイルドカードとして解釈するため使わない(リテラル部分一致)
+                    if ($w.Current.Name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $hits += $w }
+                }
+                catch [System.Windows.Automation.ElementNotAvailableException] {
+                    continue
+                }
+            }
         }
         catch [System.Windows.Automation.ElementNotAvailableException] {
-            continue
+            # 列挙自体の失敗を「該当なし」として扱わない(空配列=閉じた の誤判定を防ぐ)
+            throw ("UIA ウィンドウ列挙に失敗しました: " + $_.Exception.Message)
         }
     }
     # カンマなしで返す: 呼び出し側は @() で包み配列として扱う(spike の Get-RpaWindowByTitle と同じ契約)。
@@ -79,7 +90,7 @@ function Get-RpaTextTarget {
       編集領域の AutomationElement(見つからなければ $null)
     #>
     param([Parameter(Mandatory = $true)]$Window)
-    Ensure-UiaAssembly
+    Import-UiaAssembly
     foreach ($ct in 'Document', 'Edit') {
         $ctc = New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
