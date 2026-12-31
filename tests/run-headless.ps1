@@ -1,6 +1,6 @@
-﻿# tests/run-headless.ps1 - UI アプリを起動しないテストの CLI 一括実行(方針: ヘッドレス check は CLI で完結させる)
+﻿# tests/run-headless.ps1 - UI 非依存テストの CLI 一括実行(方針: ヘッドレス check は CLI で完結させる)
 # 使い方:
-#   tests/run-headless.ps1              # ヘッドレス 8 種を順に実行
+#   tests/run-headless.ps1              # ヘッドレス 7 種を順に実行
 #   tests/run-headless.ps1 -Quiet       # 失敗した check のみ詳細表示
 # 終了コード: 全 PASS=0 / 失敗あり=1(スクリプトを中断しないので全件の結果が見える)
 param([switch]$Quiet)
@@ -8,9 +8,8 @@ $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot -Parent
 
-# UI アプリを起動しないテスト(GUI アプリの E2E は check-gui*)。
-# uia は UIA 列挙にデスクトップセッションが必要なため、デスクトップ上で実行すること。
-$checks = 'access', 'apps', 'contracts', 'fileio', 'logger', 'parse', 'uia', 'workflow'
+# UI に依存しないテスト(GUI 依存の check-gui* / check-uia は含めない。check-uia はデスクトップセッションが必要なため CI の gui-spike で実行)
+$checks = 'access', 'apps', 'contracts', 'fileio', 'logger', 'parse', 'workflow'
 
 $failed = @()
 foreach ($c in $checks) {
@@ -34,5 +33,5 @@ if ($failed.Count) {
     Write-Host ("HEADLESS CHECK: FAILED ({0})" -f ($failed -join ', ')) -ForegroundColor Red
     exit 1
 }
-Write-Host 'HEADLESS CHECK: ALL PASS (8/8)' -ForegroundColor Green
+Write-Host 'HEADLESS CHECK: ALL PASS (7/7)' -ForegroundColor Green
 exit 0

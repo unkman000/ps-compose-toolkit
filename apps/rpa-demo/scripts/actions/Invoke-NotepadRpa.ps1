@@ -30,7 +30,7 @@ function global:Invoke-NotepadRpa {
         $deadline = (Get-Date).AddSeconds(15)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
-            $hits = @(Find-RpaWindow -Needle $marker)
+            $hits = @(Get-RpaWindowByTitle -Needle $marker)
             if ($hits.Count -gt 0) { $win = $hits[0]; break }
         }
         if (-not $win) { throw ("notepad window not found in 15s (marker=" + $marker + ")") }
@@ -65,7 +65,7 @@ function global:Invoke-NotepadRpa {
         try {
             if (Test-Path -LiteralPath $tmpFile) { Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue }
             if ($win) {
-                $left = @(Find-RpaWindow -Needle $marker)
+                $left = @(Get-RpaWindowByTitle -Needle $marker)
                 if ($left.Count -gt 0) {
                     Write-AppLog -Source 'Invoke-NotepadRpa' -Level 'WARN' -Message 'notepad window remained open - close manually if needed'
                 }

@@ -1,4 +1,4 @@
-# tests/check-uia-enum-fail.ps1 - UiaRpa.psm1 の「列挙失敗」経路の故障注入検証(UI 起動なし)
+﻿# tests/check-uia-enum-fail.ps1 - UiaRpa.psm1 の「列挙失敗」経路の故障注入検証(UI 起動なし)
 # モジュールの照合行を throw に置き換えた一時コピーを読み込み、Find が空配列を返さず
 # 例外を投げ、Wait が $true を返さず $false を返すことを確認する。
 $ErrorActionPreference = 'Stop'
@@ -15,11 +15,11 @@ try {
 
     $threw = $false
     try {
-        $null = Find-RpaWindow -Needle 'x'
+        $null = Get-RpaWindowByTitle -Needle 'x'
     } catch {
         $threw = $true
     }
-    if (-not $threw) { throw 'Find-RpaWindow returned instead of throwing on enumeration failure' }
+    if (-not $threw) { throw 'Get-RpaWindowByTitle returned instead of throwing on enumeration failure' }
 
     $closed = Wait-RpaWindowClosed -Needle 'x' -TimeoutSec 1
     if ($closed -ne $false) { throw "Wait-RpaWindowClosed returned $closed on enumeration failure (expected false)" }

@@ -9,14 +9,14 @@ $root = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $root "framework\scripts\modules\UiaRpa.psm1") -Force
 
 # --- 1) エクスポートが存在する ---
-foreach ($fn in 'Find-RpaWindow', 'Get-RpaTextTarget', 'Wait-RpaWindowClosed') {
+foreach ($fn in 'Get-RpaWindowByTitle', 'Get-RpaTextTarget', 'Wait-RpaWindowClosed') {
     if (-not (Get-Command $fn -ErrorAction SilentlyContinue)) { throw "export missing: $fn" }
 }
-'exports OK: Find-RpaWindow / Get-RpaTextTarget / Wait-RpaWindowClosed'
+'exports OK: Get-RpaWindowByTitle / Get-RpaTextTarget / Wait-RpaWindowClosed'
 
 # --- 2) UIA 列挙がヘッドレスで動く(遅延アセンブリ読込の検証): 存在しないマーカーは 0 件 ---
 $marker = 'no-such-window-' + [guid]::NewGuid().ToString('N')
-$hits = @(Find-RpaWindow -Needle $marker)
+$hits = @(Get-RpaWindowByTitle -Needle $marker)
 if ($hits.Count -ne 0) { throw "nonexistent marker returned $($hits.Count) windows" }
 'enumerate OK: nonexistent marker -> 0 windows (UIA assembly lazy-load works)'
 

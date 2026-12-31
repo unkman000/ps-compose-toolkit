@@ -9,10 +9,10 @@
   モジュール読込自体は非 RPA の App 起動に影響しない。
   安全設計(spike 踏襲): プロセスの強制終了は行わない(利用者の未保存編集を守る)。
   クローズ確認は期限付きpolling で、期限内に閉じた場合のみ true を返す。
-  Find-RpaWindow は列挙に失敗したら例外を伝播し、Wait-RpaWindowClosed は $true(閉じた)とせず
+  Get-RpaWindowByTitle は列挙に失敗したら例外を伝播し、Wait-RpaWindowClosed は $true(閉じた)とせず
   期限まで再試行して $false を返す。
 .EXAMPLE
-  Find-RpaWindow -Needle 'rpa-spike-abcd1234'
+  Get-RpaWindowByTitle -Needle 'rpa-spike-abcd1234'
   Get-RpaTextTarget -Window $win
   Wait-RpaWindowClosed -Needle 'rpa-spike-abcd1234' -TimeoutSec 5
 #>
@@ -40,7 +40,7 @@ function Test-RpaNameMatch {
     return ($Name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 
-function Find-RpaWindow {
+function Get-RpaWindowByTitle {
     <#
     .SYNOPSIS
       タイトル部分一致でウィンドウを列挙探索する(PropertyCondition は完全一致のため列挙して絞り込む)
@@ -73,7 +73,7 @@ function Find-RpaWindow {
         # 列挙自体の失敗を「該当なし」として扱わない(空配列=閉じた の誤判定を防ぐ)
         throw ("UIA ウィンドウ列挙に失敗しました: " + $_.Exception.Message)
     }
-    # カンマなしで返す: 呼び出し側は @() で包み配列として扱う(spike の Get-RpaWindowByTitle と同じ契約)。
+    # カンマなしで返す: 呼び出し側は @() で包み配列として扱う。
     # `,$hits` にすると空配列が 1 要素として包まれ Count が 1 になる。
     return $hits
 }
@@ -110,7 +110,7 @@ function Wait-RpaWindowClosed {
       呼び出し側で「閉じ損ねて残った」ことを判定できるようにする(強制終了はしない)。
       列挙に失敗した場合は「閉じた」と判定しない(期限まで再試行し、確認できなければ $false)。
     .PARAMETER Needle
-      Find-RpaWindow と同じマーカー部分文字列
+      Get-RpaWindowByTitle と同じマーカー部分文字列
     .PARAMETER TimeoutSec
       猶予秒数(既定 5)
     .OUTPUTS
@@ -124,14 +124,15 @@ function Wait-RpaWindowClosed {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 300
         try {
-            if (-not @(Find-RpaWindow -Needle $Needle).Count) { return $true }
+            if (-not @(Get-RpaWindowByTitle -Needle $Needle).Count) { return $true }
         }
         catch {
             # 列挙失敗は「ウィンドウなし=閉じた」の証拠にしない。期限まで再試行し、
             # 最後まで確認できなければ $false(呼び出し側は失敗として扱う)。
+            Write-Verbose "UIA 列挙失敗のためクローズ確認を継続: $($_.Exception.Message)"
         }
     }
     return $false
 }
 
-Export-ModuleMember -Function Find-RpaWindow, Get-RpaTextTarget, Wait-RpaWindowClosed
+Export-ModuleMember -Function Get-RpaWindowByTitle, Get-RpaTextTarget, Wait-RpaWindowClosed
