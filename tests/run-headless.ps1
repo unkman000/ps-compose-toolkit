@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot -Parent
 
 # UI に依存しないテスト(GUI 依存の check-gui* は含めない)
-$checks = 'access', 'apps', 'contracts', 'fileio', 'logger', 'parse', 'workflow'
+$checks = 'access', 'apps', 'contracts', 'fileio', 'logger', 'parse', 'uia', 'workflow'
 
 $failed = @()
 foreach ($c in $checks) {
@@ -33,5 +33,5 @@ if ($failed.Count) {
     Write-Host ("HEADLESS CHECK: FAILED ({0})" -f ($failed -join ', ')) -ForegroundColor Red
     exit 1
 }
-Write-Host 'HEADLESS CHECK: ALL PASS (7/7)' -ForegroundColor Green
+Write-Host 'HEADLESS CHECK: ALL PASS (8/8)' -ForegroundColor Green
 exit 0

@@ -58,6 +58,7 @@ try {
     Import-Module (Join-Path $libDir 'FileIo.psm1')          -Force -Global   # v0.0.8: 取込/出力
     Import-Module (Join-Path $libDir 'Logger.psm1')          -Force -Global   # v0.0.8: 業務ログ
     Import-Module (Join-Path $libDir 'AppLoader.psm1')       -Force -Global   # v0.0.8: apps/<name> 動的読込
+    Import-Module (Join-Path $libDir 'UiaRpa.psm1')          -Force -Global   # 0.3.0: UiA ヘルパー(RPA/外部アプリ自動操作)
     Write-PsLog "Modules loaded."
 
     $global:BaseDir    = $BaseDir

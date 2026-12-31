@@ -1,0 +1,103 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+  RPA/外部アプリ自動操作用の UIA(UI Automation)ヘルパー。
+.DESCRIPTION
+  apps/rpa-demo の spike(PR #53)から抽出したヘルパーの framework モジュール昇格(0.3.0 候補):
+  タイトル部分一致でのウィンドウ探索、ControlType による編集領域の特定、期限付きのクローズ確認。
+  UIA アセンブリ(UIAutomationClient/UIAutomationTypes)は関数内で遅延 Add-Type するため、
+  モジュール読込自体は非 RPA の App 起動に影響しない。
+  安全設計(spike 踏襲): プロセスの強制終了は行わない(利用者の未保存編集を守る)。
+  クローズ確認は期限付きpolling で、期限内に閉じた場合のみ true を返す。
+.EXAMPLE
+  Find-RpaWindow -Needle 'rpa-spike-abcd1234'
+  Get-RpaTextTarget -Window $win
+  Wait-RpaWindowClosed -Needle 'rpa-spike-abcd1234' -TimeoutSec 5
+#>
+
+function script:Ensure-UiaAssembly {
+    # 遅延読込: 型が未解決ならだけ Add-Type(冪等)。非 RPA 経路では呼ばれない。
+    if (-not ('System.Windows.Automation.AutomationElement' -as [type])) {
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
+    }
+}
+
+function Find-RpaWindow {
+    <#
+    .SYNOPSIS
+      タイトル部分一致でウィンドウを列挙探索する(PropertyCondition は完全一致のため列挙して絞り込む)
+    .DESCRIPTION
+      列挙中に閉じたウィンドウは Current 取得で ElementNotAvailable になるためスキップする。
+    .PARAMETER Needle
+      ウィンドウタイトルに含む部分文字列(一意マーカーを推奨)
+    .OUTPUTS
+      System.Windows.Automation.AutomationElement の配列(該当なしなら空配列)
+    #>
+    param([Parameter(Mandatory = $true)][string]$Needle)
+    Ensure-UiaAssembly
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $hits = @()
+    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        try {
+            if ($w.Current.Name -like ("*" + $Needle + "*")) { $hits += $w }
+        }
+        catch [System.Windows.Automation.ElementNotAvailableException] {
+            continue
+        }
+    }
+    # カンマなしで返す: 呼び出し側は @() で包み配列として扱う(spike の Get-RpaWindowByTitle と同じ契約)。
+    # `,$hits` にすると空配列が 1 要素として包まれ Count が 1 になる。
+    return $hits
+}
+
+function Get-RpaTextTarget {
+    <#
+    .SYNOPSIS
+      編集領域を ControlType で特定する(ロケール非依存: 新メモ帳=Document、クラシック=Edit)
+    .DESCRIPTION
+      Name(ロケール依存)ではなく ControlType + ValuePattern で探す。
+    .PARAMETER Window
+      対象ウィンドウの AutomationElement
+    .OUTPUTS
+      編集領域の AutomationElement(見つからなければ $null)
+    #>
+    param([Parameter(Mandatory = $true)]$Window)
+    Ensure-UiaAssembly
+    foreach ($ct in 'Document', 'Edit') {
+        $ctc = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::$ct)
+        $el = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ctc)
+        if ($el) { return $el }
+    }
+    return $null
+}
+
+function Wait-RpaWindowClosed {
+    <#
+    .SYNOPSIS
+      期限付きのクローズ確認(300ms 間隔でpolling)
+    .DESCRIPTION
+      期限内にウィンドウが消えた場合のみ $true。タイムアウトしても $false を返し、
+      呼び出し側で「閉じ損ねて残った」ことを判定できるようにする(強制終了はしない)。
+    .PARAMETER Needle
+      Find-RpaWindow と同じマーカー部分文字列
+    .PARAMETER TimeoutSec
+      猶予秒数(既定 5)
+    .OUTPUTS
+      [bool] 期限内に閉じたなら $true
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Needle,
+        [int]$TimeoutSec = 5
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 300
+        if (-not @(Find-RpaWindow -Needle $Needle).Count) { return $true }
+    }
+    return $false
+}
+
+Export-ModuleMember -Function Find-RpaWindow, Get-RpaTextTarget, Wait-RpaWindowClosed
