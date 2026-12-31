@@ -73,6 +73,12 @@ function Get-RpaWindowByTitle {
             catch [System.Windows.Automation.ElementNotAvailableException] {
                 continue
             }
+            catch {
+                # PowerShell のメソッド呼び出しラッパー内側にも ElementNotAvailable が入る(2段のチェーン)
+                $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+                if ($e -is [System.Windows.Automation.ElementNotAvailableException]) { continue }
+                throw
+            }
         }
     }
     catch {
