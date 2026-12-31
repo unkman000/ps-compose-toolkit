@@ -13,7 +13,7 @@
 
 - [x] 3.1 `docs/tool-construction-guide.md` に「UiA ヘルパー」節を追加
 - [x] 3.2 `tests/check-uia.ps1` を追加(CI は gui-spike で実行。`tests/run-headless.ps1` は UI なし 7 種のまま)
-- [x] 3.3 ヘッドレス 7 種 ALL PASS + rpa-demo エンドツーエンド(Invoke-Workflow 経由)PASS
+- [x] 3.3 ヘッドレス 7 種 ALL PASS + rpa-demo エンドツーエンド(Invoke-Workflow 経由)PASS(先行時点で確認。UIA 修正後の現行 revision では再実行未実施=未検証)
 
 ## 4. 配布
 
