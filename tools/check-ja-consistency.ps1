@@ -27,7 +27,12 @@ function Get-ConsistencyHits {
     foreach ($ch in $normalized.ToCharArray()) {
         $code = [int]$ch
         if ($script:SimplifiedOnly.IndexOf($ch) -ge 0) { $hits.Add("簡体字:$ch") }
-        if ($code -ge 0xAC00 -and $code -le 0xD7A3) { $hits.Add("ハングル:$ch") }
+        # 音節(U+AC00–D7A3)に加え、単独/互換/拡張字母も対象(NFC正規化後も音節にならない)
+        if (($code -ge 0xAC00 -and $code -le 0xD7A3) -or
+            ($code -ge 0x1100 -and $code -le 0x11FF) -or
+            ($code -ge 0x3130 -and $code -le 0x318F) -or
+            ($code -ge 0xA960 -and $code -le 0xA97F) -or
+            ($code -ge 0xD7B0 -and $code -le 0xD7FF)) { $hits.Add("ハングル:$ch") }
     }
     return $hits | Select-Object -Unique
 }
@@ -42,6 +47,8 @@ if ($SelfTest) {
         @{ Text = '二个'; Expect = 0 }                       # 个は日本語古文書の箇の異体字(誤検出しない)
         @{ Text = '감사합니다'; Expect = 1 }                     # ハングル(NFC)
         @{ Text = $nfdHangul; Expect = 1 }                      # ハングル(NFD分解形)
+        @{ Text = 'ㅋㅋㅋ'; Expect = 1 }                        # ハングル互換字母(U+314B)
+        @{ Text = ([char]0x1100 + [char]0x1161); Expect = 1 }   # ハングル単独字母(U+1100/U+1161)
         @{ Text = ''; Expect = 0 }
     )
     $fail = 0
