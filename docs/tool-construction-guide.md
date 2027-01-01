@@ -98,7 +98,56 @@ pack.cmd
 - **期待される結果**: `dist\MyApp_<バージョン>.zip` が生成される(v0.1.0/v0.1.1/v0.2.0 の GitHub Release で実績あり、ZIP 添付)
 - **配布物の展開(`-DryRun`)と展開先からの起動は Phase R2 で検証済み**です(結果: `results/r2-distribution-verification.json` および `results/r2-distribution-verification-postfix.json`)。apply.ps1 による孤児ファイル隔離は v0.1.0 のリリース検証で確認済み(`results/v0.1.0-release-verification.json`)。CI は別 Windows ランナーで毎 PR pack+fresh 展開+`apply.ps1 -DryRun`(Orphans 0/Missing 0)を実行しますが(`.github/workflows/tests.yml`)、**配布 ZIP からの起動は CI では未確認**です
 
-## 7. このガイドの検証状況
+## 7. UiA ヘルパー(UiaRpa モジュール / 外部アプリ自動操作 / RPA)
+
+UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出した **0.3.0 候補**です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
+
+### エクスポートされる関数
+
+| 関数 | 役割 |
+|---|---|
+| `Get-RpaWindowByTitle -Needle <部分文字列>` | タイトル部分一致でウィンドウを列挙探索(配列を返すため呼び出し側は `@()` で包む)。`Needle` はリテラルな部分文字列(IndexOf、`[]` `*` `?` をワイルドカードとして解釈しない)。列挙中に閉じたウィンドウ(ElementNotAvailable)はスキップし、列挙や名前の読取の失敗は例外として伝播 |
+| `Get-RpaTextTarget -Window $win` | ControlType(Document/Edit)で編集領域を特定(ロケール非依存・Name 非依存)。見つからなければ `$null` |
+| `Wait-RpaWindowClosed -Needle <部分文字列> [-TimeoutSec 5]` | 期限付きのクローズ確認。期限内に閉じた場合のみ `$true`。列挙に失敗した場合は「閉じた」と判定せず、期限まで再試行して `$false` |
+
+### 読込と使い方
+
+- アプリの Action(`main.ps1` 経由): モジュールは自動で読込まれる。`Import-Module` / `Add-Type` は不要。
+- 単体スクリプトやコンソールから: `Import-Module <path>\framework\scripts\modules\UiaRpa.psm1` で読込んでから関数を呼ぶ。UIA アセンブリの Add-Type は関数呼び出し時に遅延実行される(モジュール読込では発生しない)。
+
+```powershell
+Import-Module .\framework\scripts\modules\UiaRpa.psm1   # main.ps1 経由なら不要
+
+$marker = 'rpa-demo-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+# 対象アプリを起動し、タイトルに $marker を含める(他ウィンドウと区別する)
+$win = @(Get-RpaWindowByTitle -Needle $marker)[0]   # 0 件なら Index 例外。事前に Count を確認
+$edit = Get-RpaTextTarget -Window $win
+if (-not $edit) { throw 'text target not found' }
+$vp = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+$original = $vp.Current.Value
+try {
+    $vp.SetValue('hello from UiaRpa')    # 書き込み
+    $vp.Current.Value                   # 読み返し
+}
+finally {
+    $vp.SetValue($original)             # Close の前に元の内容に戻す
+}
+$win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window did not close cleanly' }
+```
+
+- **状態/スコープ**: 0.3.0 候補。オーナー承認の最小スコープは上記 3 関数と安全設計のみ(値の読み書きは ValuePattern を呼び出し側で使う。プロセス強制終了やワークフロー実行は含まない)。
+- **安全設計**(spike 踏襲・実測記録: `results/uia-rpa-spike.json`): プロセスの強制終了(`Stop-Process`)は行わない(利用者の未保存編集を守る)。クローズは `WindowPattern.Close()` のみ。
+- **マーカー分離**: ウィンドウタイトルに一意マーカー(例: GUID)を付け、同種の他のウィンドウに触れないようにする。
+- **ロケール非依存**: 編集領域は Name ではなく ControlType(新メモ帳=Document、クラシック=Edit)+ ValuePattern で特定する。
+- **UIA アセンブリは遅延読込**: `UIAutomationClient`/`UIAutomationTypes` はヘルパー内の関数呼び出しで Add-Type するため、モジュール読込や非 RPA の App 起動に影響しない。
+- **照合と失敗時**: `Needle` はリテラルな部分文字列として照合する(`-like` のワイルドカード解釈なし。例: タイトルに `rpa[1]` があっても `rpa[1]` で一致)。`Get-RpaWindowByTitle` は列挙やウィンドウ名の読取に失敗したら例外を伝播し、`Wait-RpaWindowClosed` は「閉じた」と判定しない(期限まで再試行し、確認できなければ `$false`)。名前読取の `ElementNotAvailableException`(消えたウィンドウ)はスキップする。
+- **画面(デスクトップセッション)が必要**。画面ロック中でも UIA 読取は可(実測済み)。
+- **Win11 のメモ帳は MSIX アプリ**: 起動元プロセスとウィンドウ保持プロセスが異なるため pid ベース探索は使えない。タイトル/クラスでの UIA 探索が定石。
+
+具体例は `apps/rpa-demo` にある(メモ帳を起動 → ValuePattern で書き込み → 読み返し一致 → 元に戻してクリーンに閉じる)。モジュール単位の検証は `tests/check-uia.ps1` と `tests/check-uia-enum-fail.ps1` で行います。実際の UIA 列挙を含む `check-uia.ps1` はデスクトップセッションが必要なため、CI の gui-spike ジョブで実行します(代替ルートによる検証も子プロセスで実行)。
+
+## 8. このガイドの検証状況
 
 - **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
 - **CI 整備済み**(2026-12-30): 全 PR でヘッドレス検証+GUI 検証が自動実行されます(`.github/workflows/tests.yml`)。v0.2.0 の検証記録: `results/v0.2.0-release-verification.json`

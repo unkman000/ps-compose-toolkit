@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path $PSScriptRoot -Parent
 
-# UI に依存しないテスト(GUI 依存の check-gui* は含めない)
+# UI に依存しないテスト(GUI 依存の check-gui* / check-uia は含めない。check-uia はデスクトップセッションが必要なため CI の gui-spike で実行)
 $checks = 'access', 'apps', 'contracts', 'fileio', 'logger', 'parse', 'workflow'
 
 $failed = @()
