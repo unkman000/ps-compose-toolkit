@@ -146,6 +146,29 @@ Write-Host 'VENDOR PATH OK'
     $vout = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $vendorScript 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or $vout -notmatch 'VENDOR PATH OK') { throw "vendor path test failed: $vout" }
 
+    # --- 5. Set-SqliteNuGetDir: flat 配置の誤ビット数 Interop は拒否される(PE ヘッダ検証) ---
+    $vendor2 = Join-Path $tmp 'vendor2'
+    New-Item -ItemType Directory -Path $vendor2 -Force | Out-Null
+    Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $vendor2 'System.Data.SQLite.dll')
+    # プロセスと反対のビット数を主張する最小 PE ヘッダ(machine: x64=0x8664 / x86=0x014C)
+    $wrongMachine = if ([Environment]::Is64BitProcess) { [uint16]0x014C } else { [uint16]0x8664 }
+    $pe = New-Object byte[] 0x48
+    [Array]::Copy([System.BitConverter]::GetBytes(0x40), 0, $pe, 0x3C, 4)   # e_lfanew = 0x40
+    $pe[0x40] = 0x50; $pe[0x41] = 0x45                                       # 'PE' signature
+    [Array]::Copy([System.BitConverter]::GetBytes($wrongMachine), 0, $pe, 0x44, 2)
+    [System.IO.File]::WriteAllBytes((Join-Path $vendor2 'SQLite.Interop.dll'), $pe)
+    $threw = $false
+    try { Set-SqliteNuGetDir -Path $vendor2 } catch { $threw = $true }
+    if (!$threw) { throw 'wrong-bitness flat Interop was not rejected' }
+
+    # --- 6. Set-SqliteNuGetDir: Interop が完全に無い場合も明示的に拒否(黙って続行しない) ---
+    $vendor3 = Join-Path $tmp 'vendor3'
+    New-Item -ItemType Directory -Path $vendor3 -Force | Out-Null
+    Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $vendor3 'System.Data.SQLite.dll')
+    $threw = $false
+    try { Set-SqliteNuGetDir -Path $vendor3 } catch { $threw = $true }
+    if (!$threw) { throw 'missing Interop was not rejected' }
+
     # --- 5. add-only 再同期: 列追加 + 既存データ保持(winsqlite3 と同じ検証項目) ---
     $dbR = Join-Path $tmp 'resync.db'
     $f1 = [PSCustomObject]@{ name = 'A'; type = 'text' }

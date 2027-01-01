@@ -385,6 +385,20 @@ function New-SqliteConnection {
     return [PSCustomObject]@{ Provider = 'winsqlite3'; Db = $db }
 }
 
+# DLL の PE ヘッダ Machine 型からビット数を検証する(flat 配置の Interop はパスからビット数不明。
+# 誤ビット数をコピーして System.Data.SQLite のネイティブ読み込み失敗/予期せぬ動作になるのを防ぐ)
+function Test-SqliteInteropBitness([string]$File, [string]$Arch) {
+    $bytes = [System.IO.File]::ReadAllBytes($File)
+    if ($bytes.Length -lt 0x42) { return $false }
+    $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+    if ($peOffset -le 0 -or $peOffset + 6 -gt $bytes.Length) { return $false }
+    if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset+1] -ne 0x45) { return $false }   # 'PE' signature
+    $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+    if ($Arch -eq 'x64') { return $machine -eq 0x8664 }
+    if ($Arch -eq 'x86') { return $machine -eq 0x014C }
+    return $false
+}
+
 function Set-SqliteNuGetDir {
     <#
     .SYNOPSIS
@@ -408,11 +422,21 @@ function Set-SqliteNuGetDir {
         $src = Get-ChildItem -LiteralPath $Path -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
             Where-Object { $_.Directory.Name -eq $arch } | Select-Object -First 1
         if (!$src) {
-            $src = Get-ChildItem -LiteralPath $Path -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+            # flat 配置のフォールバック: PE ヘッダでビット数を検証してからコピー(誤ビット数コピー防止)
+            $flat = Get-ChildItem -LiteralPath $Path -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($flat) {
+                if (!(Test-SqliteInteropBitness $flat.FullName $arch)) {
+                    throw "SQLite.Interop.dll found in '$Path' but its bitness does not match the process ($arch). Place the correct-bitness DLL in '$archDir' or restore the NuGet layout."
+                }
+                $src = $flat
+            }
         }
         if ($src) {
             if (!(Test-Path -LiteralPath $archDir)) { New-Item -ItemType Directory -Path $archDir -Force | Out-Null }
             Copy-Item -LiteralPath $src.FullName -Destination (Join-Path $archDir 'SQLite.Interop.dll') -Force
+        } else {
+            # 匹配する Interop が無い場合は黙って続行せず明示的に失敗(後段のネイティブ読み込み失敗より原因が明確)
+            throw "SQLite.Interop.dll for $arch not found under '$Path'. Place it in '$archDir' or restore the NuGet layout (System.Data.SQLite.Core + Stub)."
         }
     }
     $script:SqliteNuGetDir = $Path
