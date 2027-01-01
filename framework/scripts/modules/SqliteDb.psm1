@@ -62,6 +62,7 @@ public static class WinSqlite
     [DllImport(DLL, EntryPoint = "sqlite3_column_int64")] public static extern long column_int64(IntPtr stmt, int i);
     [DllImport(DLL, EntryPoint = "sqlite3_column_double")] public static extern double column_double(IntPtr stmt, int i);
     [DllImport(DLL, EntryPoint = "sqlite3_column_text")] public static extern IntPtr column_text(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_blob")] static extern IntPtr column_blob(IntPtr stmt, int i);
     [DllImport(DLL, EntryPoint = "sqlite3_column_bytes")] public static extern int column_bytes(IntPtr stmt, int i);
     [DllImport(DLL, EntryPoint = "sqlite3_errmsg")] public static extern IntPtr errmsg(IntPtr db);
     [DllImport(DLL, EntryPoint = "sqlite3_last_insert_rowid")] public static extern long last_insert_rowid(IntPtr db);
@@ -208,7 +209,7 @@ public static class WinSqlite
                         case 1: row[i] = column_int64(stmt, i); break;                                    // INTEGER
                         case 2: row[i] = column_double(stmt, i); break;                                   // FLOAT
                         case 3: row[i] = Utf8(column_text(stmt, i), column_bytes(stmt, i)); break;        // TEXT
-                        case 4: row[i] = Utf8(column_text(stmt, i), column_bytes(stmt, i)); break;        // BLOB
+                        case 4: { int blen = column_bytes(stmt, i); byte[] bb = new byte[blen]; if (blen > 0) Marshal.Copy(column_blob(stmt, i), bb, 0, blen); row[i] = bb; break; }        // BLOB はバイト列のまま返す(column_text 変換は元列を壊す)
                         case 5: row[i] = DBNull.Value; break;                                             // NULL
                         default: row[i] = DBNull.Value; break;
                     }
@@ -234,6 +235,9 @@ function New-SqliteConnection {
         [Parameter(Mandatory=$true)][string]$DbPath,
         [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
     )
+    # 相対パスは PowerShell の現在位置基準で絶対化する(Test-Path と native open が
+    # プロセス CWD 違いで別ファイルを参照する事故を防ぐ。:memory: は正規化しない)
+    if ($DbPath -notmatch '^:memory:') { $DbPath = [System.IO.Path]::GetFullPath($DbPath) }
     $dir = Split-Path $DbPath -Parent
     if ($dir -and !(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 
@@ -351,7 +355,7 @@ function Count-SqlitePlaceholders([string]$Sql) {
             }
             continue
         }
-        if ($c -eq "'" -or $c -eq '"') { $quote = $c; continue }
+        if ($c -eq "'" -or $c -eq '"' -or $c -eq '`') { $quote = $c; continue }
         if ($c -eq '[') { $quote = [char]']'; continue }
         if ($c -eq '-' -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq '-') {
             while ($i + 1 -lt $chars.Length -and $chars[$i+1] -ne "`n") { $i++ }
@@ -493,6 +497,8 @@ function Initialize-SqliteStore {
         $AppJson = $null,
         [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
     )
+    # 相対パスは絶対化して返り値/接続先を一致させる(New-SqliteConnection と同じ基準)
+    if ($DbPath -notmatch '^:memory:') { $DbPath = [System.IO.Path]::GetFullPath($DbPath) }
     $conn = New-SqliteConnection -DbPath $DbPath -Provider $Provider
     try {
         $baseTables = [ordered]@{

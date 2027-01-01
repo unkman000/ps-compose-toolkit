@@ -115,6 +115,18 @@ try {
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); /* c */' -Parameters @('c2',2))
     $cntC = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT COUNT(*) AS c FROM items WHERE "Display Name" IN (?,?)' -Parameters @('c1','c2')
     if ([long]$cntC.Rows[0]['c'] -ne 2) { throw "trailing-comment inserts failed: $($cntC.Rows[0]['c'])" }
+    # BLOB は byte[] のまま返る(column_text 経由の文字列変換をしない)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql "INSERT INTO items (""Display Name"",""Qty"") VALUES (X'41424343', 8)")
+    $blob = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 8'
+    $bv = $blob.Rows[0]['v']
+    if (-not ($bv -is [byte[]])) { throw "BLOB not byte[]: $($bv.GetType().FullName)" }
+    if ($bv.Length -ne 4 -or $bv[0] -ne 0x41 -or $bv[1] -ne 0x42 -or $bv[2] -ne 0x43 -or $bv[3] -ne 0x43) { throw "BLOB content wrong: $($bv -join ',')" }
+    # 相対パスは PowerShell の現在位置基準で絶対化される(返り値も絶対パス)
+    Push-Location $tmp
+    try {
+        $resolved = Initialize-SqliteStore -DbPath 'rel-check.db'
+        if (![System.IO.Path]::IsPathRooted($resolved)) { throw "relative path not resolved: $resolved" }
+    } finally { Pop-Location }
     # 空文字 TEXT は null ではなく空文字として返る(一意マーカー Qty=999 で対象行を特定)
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('', 999))
     $empty = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 999'

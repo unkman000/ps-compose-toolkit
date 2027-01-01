@@ -46,6 +46,8 @@ try {
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name","Note") VALUES (?,?)' -Parameters @('only')) } catch { $threw = $true }
     if (!$threw) { throw 'missing parameters were not rejected (nuget)' }
+    # バッククォート引用の ? はプレースホルダと数えない(有効な SQL を誤拒否しない)
+    [void](Invoke-SqliteQuery -Connection $cn -Sql 'SELECT 1 AS `?`')
     $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
     $cn.Connection.Close()
