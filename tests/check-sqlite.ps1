@@ -129,6 +129,10 @@ try {
         $expected = [System.IO.Path]::GetFullPath((Join-Path $tmp 'rel-check.db'))
         if ($resolved -ne $expected) { throw "relative path resolved to wrong base: $resolved (expected $expected)" }
     } finally { Pop-Location }
+    # Initialize-SqliteStore は :memory: を拒否(関数終了でインメモリ DB が破棄され返り値パスが無意味になるため)
+    $threw = $false
+    try { Initialize-SqliteStore -DbPath ':memory:' | Out-Null } catch { $threw = $true }
+    if (!$threw) { throw ':memory: was not rejected by Initialize-SqliteStore' }
     # SQLite は Unicode の大文字小文字を区別する(Å と å は別列。キャッシュが同一視しないこと)
     $dbU = Join-Path $tmp 'uni.db'
     Initialize-SqliteStore -DbPath $dbU -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ t1 = [PSCustomObject]@{ fields = @([PSCustomObject]@{ name = 'Å'; type = 'text' }) } } }) | Out-Null

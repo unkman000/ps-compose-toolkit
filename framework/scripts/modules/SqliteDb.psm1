@@ -519,8 +519,12 @@ function Initialize-SqliteStore {
         $AppJson = $null,
         [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
     )
+    # :memory: は関数終了で接続を閉じるためインメモリ DB が破棄され、返り値のパスが無意味になる。明示的に拒否
+    if ($DbPath -match '^:memory:') {
+        throw "Initialize-SqliteStore does not support :memory: (the in-memory DB is discarded when the function ends). Use a file path."
+    }
     # 相対パスは PowerShell の現在位置基準で絶対化して返り値/接続先を一致させる
-    if ($DbPath -notmatch '^:memory:' -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
+    if (-not [System.IO.Path]::IsPathRooted($DbPath)) {
         $DbPath = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $DbPath))
     }
     $conn = New-SqliteConnection -DbPath $DbPath -Provider $Provider
