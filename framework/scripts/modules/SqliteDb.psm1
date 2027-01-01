@@ -540,9 +540,9 @@ function Assert-SqliteSingleStatement([string]$Sql) {
             $j = $i + 1
             while ($j -lt $chars.Length) {
                 $t = $chars[$j]
-                if ($t -notmatch '\s') { throw "multiple statements in one SQL are not supported; trailing SQL would be executed (inspect the full SQL string)" }
                 if ($t -eq '-' -and $j + 1 -lt $chars.Length -and $chars[$j+1] -eq '-') { while ($j -lt $chars.Length -and $chars[$j] -ne "`n") { $j++ }; continue }
                 if ($t -eq '/' -and $j + 1 -lt $chars.Length -and $chars[$j+1] -eq '*') { $j += 2; while ($j + 1 -lt $chars.Length -and -not ($chars[$j] -eq '*' -and $chars[$j+1] -eq '/')) { $j++ }; $j += 2; continue }
+                if ($t -notmatch '\s') { throw "multiple statements in one SQL are not supported; trailing SQL would be executed (inspect the full SQL string)" }
                 $j++
             }
             return

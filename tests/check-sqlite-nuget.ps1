@@ -59,9 +59,21 @@ try {
     # 複数文 SQL は拒否される(nuget 経路も後続文を黙って実行しない。winsqlite3 と同じ契約)
     [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE victims (a TEXT)')
     [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO victims (a) VALUES (?)' -Parameters @('keep'))
-    $threw = $false
-    try { [void](Invoke-SqliteQuery -Connection $cn -Sql 'SELECT 1 AS x; DELETE FROM victims') } catch { $threw = $true }
-    if (!$threw) { throw 'multi-statement SQL was not rejected (nuget)' }
+    foreach ($comment in '-- note ?', '/* note ; ? */') {
+        $single = Invoke-SqliteQuery -Connection $cn -Sql "SELECT 1 AS x; $comment"
+        if ([long]$single.Rows[0]['x'] -ne 1) { throw 'query with a trailing comment failed (nuget)' }
+        $updated = Invoke-SqliteNonQuery -Connection $cn -Sql "UPDATE victims SET a = 'keep'; $comment"
+        if ($updated -ne 1) { throw 'update with a trailing comment failed (nuget)' }
+    }
+    foreach ($separator in ' ', " -- note`n", ' /* note */ ') {
+        $threw = $false
+        try { [void](Invoke-SqliteQuery -Connection $cn -Sql "SELECT 1 AS x;${separator}DELETE FROM victims") }
+        catch {
+            if ($_.Exception.Message -notlike 'multiple statements in one SQL are not supported*') { throw }
+            $threw = $true
+        }
+        if (!$threw) { throw 'multi-statement SQL was not rejected (nuget)' }
+    }
     $vc = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM victims'
     if ([long]$vc.Rows[0]['c'] -ne 1) { throw "trailing DELETE executed: $($vc.Rows[0]['c'])" }
     # :v と :V は別パラメータとして数えられる(大小区別。Ordinal 辞書 2 キーで誤拒否しない)
