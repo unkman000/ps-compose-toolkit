@@ -2,7 +2,7 @@ bin/
 obj/
 dist/
 .backup/
-.worktrees/
+/.worktrees/
 
 /Launcher.exe
 /launcher.log
