@@ -399,27 +399,34 @@ function Count-SqlitePlaceholders([string]$Sql) {
     return $count
 }
 
+# パラメータを object[] に正規化する。byte[]/string は 1 要素として保持する
+# (PS の += や ForEach-Object は配列値を展開し、byte[] が個々のバイトに壊れるため)
+function ConvertTo-SqliteParamArray($Parameters) {
+    if ($null -eq $Parameters) { return $null }
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    if ($Parameters -is [byte[]] -or $Parameters -is [string]) {
+        $list.Add($Parameters)
+    } elseif ($Parameters -is [System.Collections.IDictionary]) {
+        foreach ($k in $Parameters.Keys) { $list.Add($Parameters[$k]) }
+    } elseif ($Parameters -is [System.Collections.IEnumerable]) {
+        foreach ($v in $Parameters) { $list.Add($v) }
+    } else {
+        $list.Add($Parameters)
+    }
+    return $list.ToArray()
+}
+
 function Invoke-SqliteQuery {
     param(
         [Parameter(Mandatory=$true)]$Connection,
         [Parameter(Mandatory=$true)][string]$Sql,
         $Parameters = $null
     )
-    $params = $null
-    if ($null -ne $Parameters) {
-        if ($Parameters -is [System.Collections.IDictionary]) {
-            $params = @(); foreach ($k in $Parameters.Keys) { $params += $Parameters[$k] }
-        } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
-            $params = @($Parameters)
-        } else { $params = @($Parameters) }
-    }
+    $params = ConvertTo-SqliteParamArray $Parameters
     if ($Connection.Provider -eq 'nuget') {
+        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準)
         $supplied = 0
-        if ($null -ne $Parameters) {
-            if ($Parameters -is [System.Collections.IDictionary]) { $supplied = $Parameters.Count }
-            elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) { $supplied = @($Parameters).Count }
-            else { $supplied = 1 }
-        }
+        if ($null -ne $Parameters) { $supplied = @(ConvertTo-SqliteParamArray $Parameters).Count }
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
@@ -441,12 +448,9 @@ function Invoke-SqliteNonQuery {
         $Parameters = $null
     )
     if ($Connection.Provider -eq 'nuget') {
+        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準)
         $supplied = 0
-        if ($null -ne $Parameters) {
-            if ($Parameters -is [System.Collections.IDictionary]) { $supplied = $Parameters.Count }
-            elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) { $supplied = @($Parameters).Count }
-            else { $supplied = 1 }
-        }
+        if ($null -ne $Parameters) { $supplied = @(ConvertTo-SqliteParamArray $Parameters).Count }
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
@@ -454,26 +458,15 @@ function Invoke-SqliteNonQuery {
         Add-SqliteParameters -Command $cmd -Parameters $Parameters
         return $cmd.ExecuteNonQuery()
     }
-    $params = $null
-    if ($null -ne $Parameters) {
-        if ($Parameters -is [System.Collections.IDictionary]) {
-            $params = @(); foreach ($k in $Parameters.Keys) { $params += $Parameters[$k] }
-        } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
-            $params = @($Parameters)
-        } else { $params = @($Parameters) }
-    }
+    $params = ConvertTo-SqliteParamArray $Parameters
     return [WinSqlite]::NonQuery($Connection.Db, $Sql, $params)
 }
 
 function Add-SqliteParameters {
     param($Command, $Parameters)
     if ($null -eq $Parameters) { return }
-    $values = @()
-    if ($Parameters -is [System.Collections.IDictionary]) {
-        foreach ($k in $Parameters.Keys) { $values += $Parameters[$k] }
-    } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
-        $values = @($Parameters)
-    } else { $values = @($Parameters) }
+    # byte[] 等を展開しないよう正規化ヘルパ経由(object[] を 1 要素として保持)
+    $values = @(ConvertTo-SqliteParamArray $Parameters)
     # SQLiteParameterCollection に AddWithValue が無いため明示的 SQLiteParameter で追加
     foreach ($v in $values) {
         $p = New-Object System.Data.SQLite.SQLiteParameter
@@ -630,13 +623,20 @@ function Merge-SqliteRow {
         $updNames = @($names | Where-Object { $_ -ne 'Id' })
         if ($updNames.Count -eq 0) { return $id }   # 更新列がなければ既存 Id をそのまま返す
         $set = ($updNames | ForEach-Object { '{0} = ?' -f (Get-SqliteIdent $_) }) -join ', '
-        $vals = @($updNames | ForEach-Object { $Row[$_] }) + @($id)
+        # byte[] 列値が展開されないよう List[object] で組み立てる
+        $valsList = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($n in $updNames) { $valsList.Add($Row[$n]) }
+        $valsList.Add($id)
+        $vals = $valsList.ToArray()
         [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
         return $id
     }
     $colList = ($names | ForEach-Object { Get-SqliteIdent $_ }) -join ', '
     $ph = (@($names) | ForEach-Object { '?' }) -join ', '
-    [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters @($names | ForEach-Object { $Row[$_] }))
+    # byte[] 列値が展開されないよう List[object] で組み立てる
+    $insList = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($n in $names) { $insList.Add($Row[$n]) }
+    [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters $insList.ToArray())
     if ($Connection.Provider -eq 'nuget') {
         # SQLiteConnection 自体に ExecuteScalar は無いためコマンド経由
         $cmd = $Connection.Connection.CreateCommand()

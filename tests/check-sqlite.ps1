@@ -126,6 +126,11 @@ try {
     $blobP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 3'
     $bp = $blobP.Rows[0]['v']
     if (-not ($bp -is [byte[]]) -or $bp.Length -ne 3 -or $bp[0] -ne 0 -or $bp[1] -ne 255 -or $bp[2] -ne 65) { throw "byte[] param roundtrip failed: $($bp -join ',')" }
+    # Merge-SqliteRow の byte[] 列値は 1 パラメータとして保持される(個々のバイトに展開されない)
+    $idBlob = Merge-SqliteRow -Connection $cn2 -Table 'items' -KeyField 'Display Name' -Row @{ 'Display Name' = 'blobrow'; 'Qty' = 5; 'A"B' = [byte[]](255,0,65) }
+    $blobRow = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "A""B" AS v FROM items WHERE "Display Name" = ?' -Parameters @('blobrow')
+    $brv = $blobRow.Rows[0]['v']
+    if (-not ($brv -is [byte[]]) -or $brv.Length -ne 3 -or $brv[0] -ne 255 -or $brv[1] -ne 0 -or $brv[2] -ne 65) { throw "Merge-SqliteRow byte[] failed: $($brv -join ',')" }
     # 長い列名(4096 文字超)は切り詰められない
     $longAlias = 'a' * 4097
     $longQ = Invoke-SqliteQuery -Connection $cn2 -Sql ("SELECT 1 AS " + $longAlias)
