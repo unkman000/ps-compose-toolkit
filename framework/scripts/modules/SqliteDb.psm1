@@ -92,6 +92,8 @@ public static class WinSqlite
 
     public static void Bind(IntPtr stmt, int i, object v)
     {
+        // Get-Date 値が PSObject のまま届くと型分岐を通過するため、まず base object を取り出す
+        if (v is System.Management.Automation.PSObject) v = ((System.Management.Automation.PSObject)v).BaseObject;
         if (v == null || v == DBNull.Value) { bind_null(stmt, i); return; }
         if (v is bool) { bind_int64(stmt, i, ((bool)v) ? 1 : 0); return; }
         if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); return; }
@@ -102,15 +104,23 @@ public static class WinSqlite
         bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
     }
 
-    // tail 以降の残 SQL が空白のみか否か(複数文は実行せず拒否する)
+    // tail 以降の残 SQL が空白のみか否か(複数文は実行せず拒否する)。
+    // マネージド配列を確保しない(Marshal.Copy の確保が GC を起こし sqlBytes の移動->tail 陳化を招くため)。
+    // 検査上限(4096)に達した場合も「残 SQL あり」として拒否する(空白で覆い隠されて見落とすため)
     static bool HasTrailingSql(IntPtr tail)
     {
         if (tail == IntPtr.Zero) return false;
         int len = 0;
-        while (Marshal.ReadByte(tail, len) != 0 && len < 4096) len++;
-        byte[] buf = new byte[len];
-        Marshal.Copy(tail, buf, 0, len);
-        return Encoding.UTF8.GetString(buf).Trim().Length > 0;
+        bool nonWhitespace = false;
+        while (len < 4096)
+        {
+            byte b = Marshal.ReadByte(tail, len);
+            if (b == 0) break;
+            if (!(b == 32 || b == 9 || b == 10 || b == 13)) nonWhitespace = true;
+            len++;
+        }
+        if (len >= 4096) return true;
+        return nonWhitespace;
     }
 
     public static int NonQuery(IntPtr db, string sql, object[] parameters)
@@ -121,7 +131,7 @@ public static class WinSqlite
         int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
         if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
         // 後続文が未実行のまま成功扱いになるのを防ぐ( sqlBytes は here で root され tail が有効)
-        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped: " + sql); }
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped (inspect the full SQL string)"); }
         try
         {
             if (parameters != null)
@@ -140,7 +150,7 @@ public static class WinSqlite
         IntPtr tail;
         int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
         if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
-        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped: " + sql); }
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped (inspect the full SQL string)"); }
         var dt = new DataTable();
         try
         {
@@ -260,14 +270,17 @@ function Get-SqliteNuGetAssembly {
             Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1
         if ($found) {
             # Interop は build/<tfm>/<arch>/ にあり lib/ 配下には無い。packages 全体を探索し、
-            # 管理 DLL ディレクトリのアーキ subdir へコピーする(System.Data.SQLite のネイティブ事前読み込み経路)
-            $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
-            $interop = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
-            if ($interop) {
-                $targetDir = Join-Path $found.Directory.FullName $arch
-                if (!(Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
-                Copy-Item -LiteralPath $interop.FullName -Destination (Join-Path $targetDir 'SQLite.Interop.dll') -Force
+            # 管理 DLL ディレクトリのアーキ subdir へコピーする(System.Data.SQLite のネイティブ事前読み込み経路)。
+            # 型ロード済み(=Interop もロード済み)なら上書きすると書き込み拒否になるため、初回のみコピーする
+            if (-not ('System.Data.SQLite.SQLiteConnection' -as [type])) {
+                $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
+                $interop = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
+                if ($interop) {
+                    $targetDir = Join-Path $found.Directory.FullName $arch
+                    if (!(Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+                    Copy-Item -LiteralPath $interop.FullName -Destination (Join-Path $targetDir 'SQLite.Interop.dll') -Force
+                }
             }
             return $found.FullName
         }
@@ -413,16 +426,17 @@ function Initialize-SqliteStore {
 
         foreach ($name in $defs.Keys) {
             if (!$existing.ContainsKey($name)) {
-                $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch 'AUTOINCREMENT|PRIMARY KEY' })   # 大小区別: 'AutoincrementValue' 等の列名を PK と誤認しない
+                $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
                 $cols += $defs[$name]
                 [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('CREATE TABLE ' + (Get-SqliteIdent $name) + ' (' + ($cols -join ', ') + ')'))
             } else {
                 foreach ($col in $defs[$name]) {
-                    # 引用付き列名("Display Name" 等)はスペースを含めて名前として扱う
+                    # 引用付き列名("Display Name" 等)はスペースを含めて名前として扱う。
+                    # "" エスケープ(A"B -> "A""B")は復号してから照合する
                     $colName = $null
-                    if ($col -match '^\s*"([^"]+)"') { $colName = $Matches[1] }
+                    if ($col -match '^\s*"((?:[^"]|"")*)"') { $colName = $Matches[1] -replace '""', '"' }
                     elseif ($col -match '^\s*([^\s\[]+)') { $colName = $Matches[1] }
                     if ($colName -and !$colCache[$name].ContainsKey($colName)) {
                         [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $name) + ' ADD COLUMN ' + $col))

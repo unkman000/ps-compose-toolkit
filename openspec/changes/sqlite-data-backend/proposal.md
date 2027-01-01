@@ -1,4 +1,4 @@
-# Proposal: SQLite データバックエンド(winsqlite3 / NuGet の 2 パターン)
+﻿# Proposal: SQLite データバックエンド(winsqlite3 / NuGet の 2 パターン)
 
 ロードマップ候補「SQLite データバックエンド(owner 指定 2026-12-30)」の実装。ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を追加し、AccessDb と併用・切り替え可能な接続ファクトリを用意する。
 
@@ -54,7 +54,7 @@ AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 ### 5. テスト(ガイド 5b 節準拠)
 
 - `tests/check-sqlite.ps1`(ヘッドレス): winsqlite3 パターンで ①DB 生成 ②Initialize-SqliteStore の add-only 同期(2 回目実行で無変化)③Merge-SqliteRow の upsert(新規/更新)④クエリ/非クエリ ⑤境界(不正パス・NULL・bool/date 往復)⑥失敗時(壊れた DB パスで非ゼロ終了・部分生成しない)
-- NuGet パターン: CI で nuget 取得→check-sqlite-nuget.ps1(同上・Provider=nuget)。ネイティブ DLL 不在環境ではスキップ(失敗にしない)
+- NuGet パターン: CI で nuget 取得→check-sqlite-nuget.ps1(同上・Provider=nuget)。**ローカル実行**では `packages/` に対象の管理 DLL が無い場合のみスキップ(成功扱い)する。**CI** ではリストア失敗・管理 DLL 不在・`ALL PASS` 不在のいずれも失敗扱い(スキップで成功にしない)
 - `run-headless.ps1` の `$checks` と tests.yml の headless ジョブ一覧に登録(成功メッセージ「ALL PASS」含む)
 
 ### 6. ドキュメント
