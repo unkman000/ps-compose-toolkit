@@ -90,6 +90,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
 - テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式)。check-access / check-workflow 等の書き込み先は temp accdb・temp CSV ですが、**check-workflow の入力 CSV(`data\in\customers.csv`)はフィクスチャ自己修復によりテスト用フィクスチャへ置き換わります**(次の注意を参照)。また **check-apps は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます**
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
 
+> **注意(パラメータ形式)**: 名前付きプレースホルダー(`:name`/`@name`/`$name`)を使う場合、NuGet 経路では辞書形式(`-Parameters @{ name = 値 }`)が必須です(位置引数 `@(値)` は System.Data.SQLite が受理せず例外になります)。winsqlite3 経路は位置引数も受理します。
+
 ## 5b. テスト設計指針(Application の詳細)
 
 Application の Action を追加・変更するときのテスト設計。Platform の 10 種(5 章)は Platform 自身のセルフチェックで、Application 固有の検証はここを踏襲する。

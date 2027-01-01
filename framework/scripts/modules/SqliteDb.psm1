@@ -23,8 +23,6 @@ public static class WinSqlite
     [DllImport(DLL, CharSet = CharSet.Unicode, EntryPoint = "sqlite3_open16")]
     public static extern int open16(string filename, out IntPtr db);
     [DllImport(DLL, EntryPoint = "sqlite3_close_v2")] public static extern int close_v2(IntPtr db);
-    [DllImport(DLL, EntryPoint = "sqlite3_exec")]
-    static extern int exec(IntPtr db, byte[] sql, IntPtr cb, IntPtr arg, out IntPtr err);
     // SQL は UTF-8 バイト列で渡す(ANSI マーシャルは CP932 環境で非 ASCII を壊すため)
     [DllImport(DLL, EntryPoint = "sqlite3_prepare_v2")]
     static extern int prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, out IntPtr tail);
@@ -113,7 +111,9 @@ public static class WinSqlite
         if (v == null || v == DBNull.Value) { rc = bind_null(stmt, i); if (rc != 0) throw new Exception("sqlite3_bind_null failed (" + rc + ") at index " + i); return; }
         if (v is bool) { rc = bind_int64(stmt, i, ((bool)v) ? 1 : 0); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
         if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); rc = bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_text16 failed (" + rc + ") at index " + i); return; }
-        if (v is long || v is int || v is short) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
+        // 符号付き/符号なしの整数型はすべて INTEGER としてバインド(nuget 経路と同じ保存型)
+        if (v is long || v is int || v is short || v is sbyte || v is ushort || v is uint || v is ulong) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
+        // decimal は REAL(double)として保存。桁落ちのある近似保存であることは既知の制限(精度が必要な列は TEXT/整数を使う)
         if (v is double || v is float || v is decimal) { rc = bind_double(stmt, i, Convert.ToDouble(v)); if (rc != 0) throw new Exception("sqlite3_bind_double failed (" + rc + ") at index " + i); return; }
         if (v is byte[]) { byte[] bb = (byte[])v; rc = bind_blob(stmt, i, bb, bb.Length, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_blob failed (" + rc + ") at index " + i); return; }
         string ts = v.ToString();
@@ -599,6 +599,7 @@ function Add-SqliteParameters {
         if ($null -eq $v) { $p.Value = [DBNull]::Value }
         elseif ($v -is [bool]) { $p.Value = $(if ($v) { 1 } else { 0 }) }
         elseif ($v -is [DateTime]) { $p.Value = $v.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
+        elseif ($v -is [decimal]) { $p.Value = [double]$v }   # winsqlite3 経路と同じ REAL 保存に統一(桁落ちは既知の制限)
         else { $p.Value = $v }
         [void]$Command.Parameters.Add($p)
         $idx++
@@ -733,6 +734,16 @@ function Initialize-SqliteStore {
     $DbPath
 }
 
+# テーブルに Id 列が存在するかを検査する。Id 欠落時に SELECT "Id" は SQLite の DQS
+# (ダブルクォート文字列フォールバック)で文字列リテラルになり、UPDATE が 0 行更新で
+# 黙って成功する(サイレント無更新)。own-PK テーブルは明示的に拒否する
+function Test-SqliteTableHasId {
+    param($Connection, [Parameter(Mandatory=$true)][string]$Table)
+    $tiDt = Invoke-SqliteQuery -Connection $Connection -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $Table) + ')')
+    foreach ($r in $tiDt.Rows) { if ((Get-SqliteIdentKey ([string]$r['name'])) -eq 'ID') { return $true } }
+    return $false
+}
+
 function Merge-SqliteRow {
     <#
     .SYNOPSIS
@@ -749,6 +760,9 @@ function Merge-SqliteRow {
     if ($null -eq $Connection) {
         if ($null -eq $global:Cn) { throw "No DB connection. Provide -Connection or set `$global:Cn" }
         $Connection = $global:Cn
+    }
+    if (!(Test-SqliteTableHasId -Connection $Connection -Table $Table)) {
+        throw "Merge-SqliteRow requires an 'Id' column: table '$Table' has none (own-PK tables are not supported; add an Id column or use a different merge strategy)"
     }
     $names = @($Row.Keys)
     $key = $Row[$KeyField]
@@ -798,6 +812,9 @@ function Get-SqliteLookupRows {
     if ($null -eq $Connection) {
         if ($null -eq $global:Cn) { throw "No DB connection. Provide -Connection or set `$global:Cn" }
         $Connection = $global:Cn
+    }
+    if (!(Test-SqliteTableHasId -Connection $Connection -Table $Table)) {
+        throw "Get-SqliteLookupRows requires an 'Id' column: table '$Table' has none (own-PK tables are not supported)"
     }
     $sql = 'SELECT "Id", {1} FROM {0} ORDER BY {1}' -f (Get-SqliteIdent $Table), (Get-SqliteIdent $DisplayColumn)
     # , で包み DataTable の二重展開(行の列挙)を防ぐ

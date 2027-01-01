@@ -152,6 +152,15 @@ try {
     # 明示的 NULL パラメータ @($null) は 1 パラメータとして NULL バインドされる(単一 $null に潰れない)
     $nullP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ? AS v' -Parameters @($null)
     if (-not ($nullP.Rows[0]['v'] -is [DBNull])) { throw "null param failed: $($nullP.Rows[0]['v'])" }
+    # own-PK テーブル(Id 列なし)は Merge-SqliteRow/Get-SqliteLookupRows が明示的に拒否する
+    # (Id 欠落時 "Id" は DQS で文字列リテラルになり UPDATE が 0 行更新で黙るため)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE opk (K TEXT PRIMARY KEY, V TEXT)')
+    $threw = $false
+    try { Merge-SqliteRow -Connection $cn2 -Table 'opk' -KeyField 'K' -Row @{ K = 'x'; V = 'y' } } catch { $threw = $true }
+    if (!$threw) { throw 'own-PK table merge was not rejected' }
+    $threw = $false
+    try { Get-SqliteLookupRows -Connection $cn2 -Table 'opk' -DisplayColumn 'V' } catch { $threw = $true }
+    if (!$threw) { throw 'own-PK table lookup was not rejected' }
     # Merge-SqliteRow の byte[] 列値は 1 パラメータとして保持される(個々のバイトに展開されない)
     $idBlob = Merge-SqliteRow -Connection $cn2 -Table 'items' -KeyField 'Display Name' -Row @{ 'Display Name' = 'blobrow'; 'Qty' = 5; 'A"B' = [byte[]](255,0,65) }
     $blobRow = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "A""B" AS v FROM items WHERE "Display Name" = ?' -Parameters @('blobrow')
