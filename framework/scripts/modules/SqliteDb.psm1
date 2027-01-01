@@ -170,6 +170,9 @@ public static class WinSqlite
             if (parameters != null)
                 for (int i = 0; i < parameters.Length; i++) Bind(stmt, i + 1, parameters[i]);
             rc = step(stmt);
+            // RETURNING 付きの書き込みは SQLITE_ROW を返すため、行を消費して DONE まで確認する
+            // (ROW を失敗と扱わない: 行は保存済みで、再試行による重複追加を防ぐ)
+            while (rc == SQLITE_ROW) { rc = step(stmt); }
             if (rc != SQLITE_DONE) throw new Exception("SQLite step failed (" + rc + "): " + ErrText(db));
             return changes(db);   // 実際の影響行数
         }
@@ -235,9 +238,12 @@ function New-SqliteConnection {
         [Parameter(Mandatory=$true)][string]$DbPath,
         [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
     )
-    # 相対パスは PowerShell の現在位置基準で絶対化する(Test-Path と native open が
-    # プロセス CWD 違いで別ファイルを参照する事故を防ぐ。:memory: は正規化しない)
-    if ($DbPath -notmatch '^:memory:') { $DbPath = [System.IO.Path]::GetFullPath($DbPath) }
+    # 相対パスは PowerShell の現在位置(Get-Location)基準で絶対化する。
+    # GetFullPath だけでは .NET プロセス CWD を使うため Set-Location 後に別の場所に作られる
+    # (:memory: は正規化しない。既に絶対のパスはそのまま)
+    if ($DbPath -notmatch '^:memory:' -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
+        $DbPath = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $DbPath))
+    }
     $dir = Split-Path $DbPath -Parent
     if ($dir -and !(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 
@@ -497,8 +503,10 @@ function Initialize-SqliteStore {
         $AppJson = $null,
         [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
     )
-    # 相対パスは絶対化して返り値/接続先を一致させる(New-SqliteConnection と同じ基準)
-    if ($DbPath -notmatch '^:memory:') { $DbPath = [System.IO.Path]::GetFullPath($DbPath) }
+    # 相対パスは PowerShell の現在位置基準で絶対化して返り値/接続先を一致させる
+    if ($DbPath -notmatch '^:memory:' -and -not [System.IO.Path]::IsPathRooted($DbPath)) {
+        $DbPath = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $DbPath))
+    }
     $conn = New-SqliteConnection -DbPath $DbPath -Provider $Provider
     try {
         $baseTables = [ordered]@{

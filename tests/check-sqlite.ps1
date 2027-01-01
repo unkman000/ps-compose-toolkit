@@ -121,12 +121,18 @@ try {
     $bv = $blob.Rows[0]['v']
     if (-not ($bv -is [byte[]])) { throw "BLOB not byte[]: $($bv.GetType().FullName)" }
     if ($bv.Length -ne 4 -or $bv[0] -ne 0x41 -or $bv[1] -ne 0x42 -or $bv[2] -ne 0x43 -or $bv[3] -ne 0x43) { throw "BLOB content wrong: $($bv -join ',')" }
-    # 相対パスは PowerShell の現在位置基準で絶対化される(返り値も絶対パス)
+    # 相対パスは PowerShell の現在位置(Get-Location)基準で絶対化される(プロセス CWD ではない)
     Push-Location $tmp
     try {
         $resolved = Initialize-SqliteStore -DbPath 'rel-check.db'
         if (![System.IO.Path]::IsPathRooted($resolved)) { throw "relative path not resolved: $resolved" }
+        $expected = [System.IO.Path]::GetFullPath((Join-Path $tmp 'rel-check.db'))
+        if ($resolved -ne $expected) { throw "relative path resolved to wrong base: $resolved (expected $expected)" }
     } finally { Pop-Location }
+    # RETURNING 付きの書き込みは成功として扱い、行を重複させない
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items (''Display Name'',''Qty'') VALUES (''ret-test'', 9) RETURNING ''Id''')
+    $retCount = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT COUNT(*) AS c FROM items WHERE "Display Name" = ?' -Parameters @('ret-test')
+    if ([long]$retCount.Rows[0]['c'] -ne 1) { throw "RETURNING insert duplicated or failed: $($retCount.Rows[0]['c'])" }
     # 空文字 TEXT は null ではなく空文字として返る(一意マーカー Qty=999 で対象行を特定)
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('', 999))
     $empty = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 999'
