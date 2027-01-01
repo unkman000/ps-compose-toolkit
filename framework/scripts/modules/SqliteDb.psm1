@@ -484,7 +484,7 @@ function Count-SqlitePlaceholders([string]$Sql) {
             $num = ''
             while ($j -lt $chars.Length -and $chars[$j] -match '[0-9]') { $num += $chars[$j]; $j++ }
             if ($num -ne '') {
-                if ($numbered -notcontains $num) { $numbered += $num; $count++ }
+                if ($numbered -cnotcontains $num) { $numbered += $num; $count++ }
                 $i = $j - 1
             } else {
                 $count++
@@ -498,13 +498,57 @@ function Count-SqlitePlaceholders([string]$Sql) {
             while ($j -lt $chars.Length -and ($chars[$j] -cmatch '[A-Za-z0-9_\x80-\uFFFF]')) { $nm += $chars[$j]; $j++ }
             if ($nm -ne '') {
                 $tag = "$($c)$nm"
-                if ($numbered -notcontains $tag) { $numbered += $tag; $count++ }
+                if ($numbered -cnotcontains $tag) { $numbered += $tag; $count++ }
                 $i = $j - 1
             }
             continue
         }
     }
     return $count
+}
+
+# 複数文 SQL を拒否する(nuget 経路用: System.Data.SQLite は後続文を黙って実行する。
+# winsqlite3 経路は C# 側の HasTrailingSql で同等の拒否を行う)。引用符/コメント内の ; は対象外
+function Assert-SqliteSingleStatement([string]$Sql) {
+    $chars = $Sql.ToCharArray()
+    $quote = [char]0
+    $i = 0
+    while ($i -lt $chars.Length) {
+        $c = $chars[$i]
+        if ($quote -ne [char]0) {
+            if ($c -eq $quote) {
+                if ($quote -eq [char]"'" -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq [char]"'") { $i += 2; continue }
+                $quote = [char]0
+            }
+            $i++
+            continue
+        }
+        if ($c -eq "'" -or $c -eq '"' -or $c -eq '`') { $quote = $c; $i++; continue }
+        if ($c -eq '[') { $quote = [char]']'; $i++; continue }
+        if ($c -eq '-' -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq '-') {
+            while ($i -lt $chars.Length -and $chars[$i] -ne "`n") { $i++ }
+            continue
+        }
+        if ($c -eq '/' -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq '*') {
+            $i += 2
+            while ($i + 1 -lt $chars.Length -and -not ($chars[$i] -eq '*' -and $chars[$i+1] -eq '/')) { $i++ }
+            $i += 2
+            continue
+        }
+        if ($c -eq ';') {
+            # セミコロン後に引用符/コメント外の内容があるか(あれば後続文として拒否)
+            $j = $i + 1
+            while ($j -lt $chars.Length) {
+                $t = $chars[$j]
+                if ($t -notmatch '\s') { throw "multiple statements in one SQL are not supported; trailing SQL would be executed (inspect the full SQL string)" }
+                if ($t -eq '-' -and $j + 1 -lt $chars.Length -and $chars[$j+1] -eq '-') { while ($j -lt $chars.Length -and $chars[$j] -ne "`n") { $j++ }; continue }
+                if ($t -eq '/' -and $j + 1 -lt $chars.Length -and $chars[$j+1] -eq '*') { $j += 2; while ($j + 1 -lt $chars.Length -and -not ($chars[$j] -eq '*' -and $chars[$j+1] -eq '/')) { $j++ }; $j += 2; continue }
+                $j++
+            }
+            return
+        }
+        $i++
+    }
 }
 
 # パラメータを object[] に正規化する。byte[]/string は 1 要素として保持する
@@ -533,6 +577,7 @@ function Invoke-SqliteQuery {
     )
     $params = ConvertTo-SqliteParamArray $Parameters
     if ($Connection.Provider -eq 'nuget') {
+        Assert-SqliteSingleStatement $Sql
         # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準。@() はネストするため直接 .Count)
         $supplied = 0
         if ($null -ne $Parameters) { $supplied = (ConvertTo-SqliteParamArray $Parameters).Count }
@@ -568,6 +613,7 @@ function Invoke-SqliteNonQuery {
         $Parameters = $null
     )
     if ($Connection.Provider -eq 'nuget') {
+        Assert-SqliteSingleStatement $Sql
         # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準。@() はネストするため直接 .Count)
         $supplied = 0
         if ($null -ne $Parameters) { $supplied = (ConvertTo-SqliteParamArray $Parameters).Count }

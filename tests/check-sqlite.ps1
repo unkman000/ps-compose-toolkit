@@ -146,6 +146,9 @@ try {
     # 名前付きプレースホルダー :v(winsqlite3 はネイティブに受理する)
     $named = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS x' -Parameters @(42)
     if ([long]$named.Rows[0]['x'] -ne 42) { throw "named param failed: $($named.Rows[0]['x'])" }
+    # :v と :V は別パラメータとして数えられる(大小区別。位置引数 2 個で a=7/b=8)
+    $caseW = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS a, :V AS b' -Parameters @(7, 8)
+    if ([long]$caseW.Rows[0]['a'] -ne 7 -or [long]$caseW.Rows[0]['b'] -ne 8) { throw "case-distinct named params wrong: a=$($caseW.Rows[0]['a']) b=$($caseW.Rows[0]['b'])" }
     # 非 ASCII 名前付きプレースホルダー(winsqlite3 経路の UTF-8 bind_parameter_index 探索)
     $jpNamed = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :名前 AS v' -Parameters @{ '名前' = 42 }
     if ([long]$jpNamed.Rows[0]['v'] -ne 42) { throw "non-ASCII named param failed (winsqlite3): $($jpNamed.Rows[0]['v'])" }

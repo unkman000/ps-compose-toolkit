@@ -23,7 +23,7 @@ AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 ### 2. プロバイダ 2 パターン
 
 **(a) winsqlite3 パターン(ゼロ依存・既定)**
-- `C:\Windows\System32\winsqlite3.dll` への P/Invoke(Add-Type C# ラッパー): `sqlite3_open_v2` / `sqlite3_prepare_v2` / `sqlite3_step` / `sqlite3_bind_*` / `sqlite3_column_*` / `sqlite3_exec` / `sqlite3_close_v2`
+- `C:\Windows\System32\winsqlite3.dll` への P/Invoke(Add-Type C# ラッパー): `sqlite3_open16` / `sqlite3_prepare_v2` / `sqlite3_step` / `sqlite3_bind_*`(戻り値検査・`bind_blob`/`bind_text16` 含む) / `sqlite3_column_*` / `sqlite3_close_v2`(`sqlite3_exec` は不使用: 複数文拒否を prepare/step 経路で実装)
 - 型バインド: TEXT/REAL/INTEGER/NULL(64bit)。DateTime は ISO8601 TEXT、Bool は INTEGER 0/1
 - 制約: Win10 1803 未満では使えない(その場合は NuGet パターンへ)。winsqlite3.dll は Windows 内部用途での非公開 API であるため、OS アップデートでの変更リスクは既知の制約として明記
 

@@ -56,6 +56,19 @@ try {
     # 名前付きプレースホルダー :v(スキャナが 1 個として数え、辞書形式の参数名でバインドされること)
     $namedN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS x' -Parameters @{ v = 42 }
     if ([long]$namedN.Rows[0]['x'] -ne 42) { throw "named param failed (nuget): $($namedN.Rows[0]['x'])" }
+    # 複数文 SQL は拒否される(nuget 経路も後続文を黙って実行しない。winsqlite3 と同じ契約)
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE victims (a TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO victims (a) VALUES (?)' -Parameters @('keep'))
+    $threw = $false
+    try { [void](Invoke-SqliteQuery -Connection $cn -Sql 'SELECT 1 AS x; DELETE FROM victims') } catch { $threw = $true }
+    if (!$threw) { throw 'multi-statement SQL was not rejected (nuget)' }
+    $vc = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM victims'
+    if ([long]$vc.Rows[0]['c'] -ne 1) { throw "trailing DELETE executed: $($vc.Rows[0]['c'])" }
+    # :v と :V は別パラメータとして数えられる(大小区別。Ordinal 辞書 2 キーで誤拒否しない)
+    $odCase = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $odCase['v'] = 7; $odCase['V'] = 8
+    $caseN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS a, :V AS b' -Parameters $odCase
+    if ([long]$caseN.Rows[0]['a'] -ne 7 -or [long]$caseN.Rows[0]['b'] -ne 8) { throw "case-distinct named params wrong (nuget): a=$($caseN.Rows[0]['a']) b=$($caseN.Rows[0]['b'])" }
     $unicodeN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :名前 AS x' -Parameters @{ 名前 = 42 }
     if ([long]$unicodeN.Rows[0]['x'] -ne 42) { throw "Unicode named param failed (nuget): $($unicodeN.Rows[0]['x'])" }
     # 辞書形式の名前付きはキー-値対応を保持(順序に依らない。winsqlite3 経路と同じ結果)
