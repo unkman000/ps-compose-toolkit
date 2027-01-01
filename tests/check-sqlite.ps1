@@ -102,6 +102,10 @@ try {
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x',1,'y',2)) } catch { $threw = $true }
     if (!$threw) { throw 'multiple statements were not rejected' }
+    # プレースホルダより多いバインドは拒否(bind 戻り値検査。Param 不足のまま黙って成功扱いになるのを防ぐ)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x',1,'extra')) } catch { $threw = $true }
+    if (!$threw) { throw 'over-bound parameters were not rejected' }
     # 空文字 TEXT は null ではなく空文字として返る
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('', 1))
     $empty = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items'

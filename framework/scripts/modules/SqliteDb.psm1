@@ -94,14 +94,16 @@ public static class WinSqlite
     {
         // Get-Date 値が PSObject のまま届くと型分岐を通過するため、まず base object を取り出す
         if (v is System.Management.Automation.PSObject) v = ((System.Management.Automation.PSObject)v).BaseObject;
-        if (v == null || v == DBNull.Value) { bind_null(stmt, i); return; }
-        if (v is bool) { bind_int64(stmt, i, ((bool)v) ? 1 : 0); return; }
-        if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); return; }
-        if (v is long || v is int || v is short) { bind_int64(stmt, i, Convert.ToInt64(v)); return; }
-        if (v is double || v is float || v is decimal) { bind_double(stmt, i, Convert.ToDouble(v)); return; }
+        int rc;
+        if (v == null || v == DBNull.Value) { rc = bind_null(stmt, i); if (rc != 0) throw new Exception("sqlite3_bind_null failed (" + rc + ") at index " + i); return; }
+        if (v is bool) { rc = bind_int64(stmt, i, ((bool)v) ? 1 : 0); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
+        if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); rc = bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_text16 failed (" + rc + ") at index " + i); return; }
+        if (v is long || v is int || v is short) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
+        if (v is double || v is float || v is decimal) { rc = bind_double(stmt, i, Convert.ToDouble(v)); if (rc != 0) throw new Exception("sqlite3_bind_double failed (" + rc + ") at index " + i); return; }
         string ts = v.ToString();
         // 長さを明示(UTF-16 バイト長)して、文字列内 NUL でも切れないようにする
-        bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
+        rc = bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
+        if (rc != 0) throw new Exception("sqlite3_bind_text16 failed (" + rc + ") at index " + i);
     }
 
     // tail 以降の残 SQL が空白のみか否か(複数文は実行せず拒否する)。
@@ -253,6 +255,21 @@ function Set-SqliteNuGetDir {
     param([Parameter(Mandatory=$true)][string]$Path)
     if (!(Test-Path -LiteralPath (Join-Path $Path 'System.Data.SQLite.dll'))) {
         throw "System.Data.SQLite.dll not found in: $Path"
+    }
+    # System.Data.SQLite は <dir>\<arch>\SQLite.Interop.dll を事前読み込みする。
+    # arch subdir に無い場合、<dir> 内から対応ビット数のものをコピーする
+    $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
+    $archDir = Join-Path $Path $arch
+    if (!(Test-Path -LiteralPath (Join-Path $archDir 'SQLite.Interop.dll'))) {
+        $src = Get-ChildItem -LiteralPath $Path -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
+        if (!$src) {
+            $src = Get-ChildItem -LiteralPath $Path -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+        }
+        if ($src) {
+            if (!(Test-Path -LiteralPath $archDir)) { New-Item -ItemType Directory -Path $archDir -Force | Out-Null }
+            Copy-Item -LiteralPath $src.FullName -Destination (Join-Path $archDir 'SQLite.Interop.dll') -Force
+        }
     }
     $script:SqliteNuGetDir = $Path
 }

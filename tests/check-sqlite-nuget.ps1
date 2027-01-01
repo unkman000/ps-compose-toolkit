@@ -67,6 +67,21 @@ try {
     } catch { $threw = $true }
     if (!$threw) { throw 'corrupt db did not throw' }
 
+    # --- 4. Set-SqliteNuGetDir 経路: packages 以外のカスタムディレクトリから接続+クエリ(arch subdir 自動コピー) ---
+    $vendor = Join-Path $tmp 'vendor'
+    New-Item -ItemType Directory -Path $vendor -Force | Out-Null
+    Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $vendor 'System.Data.SQLite.dll')
+    $archDir = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
+    $interopSrc = Get-ChildItem -LiteralPath (Join-Path $root 'packages') -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match ('\\' + $archDir + '\\') } | Select-Object -First 1
+    if ($interopSrc) { Copy-Item -LiteralPath $interopSrc.FullName -Destination (Join-Path $vendor 'SQLite.Interop.dll') }
+    Set-SqliteNuGetDir -Path $vendor
+    $cnV = New-SqliteConnection -DbPath (Join-Path $tmp 'vendor.db') -Provider nuget
+    [void](Invoke-SqliteNonQuery -Connection $cnV -Sql 'CREATE TABLE t (a TEXT)')
+    $cntV = Invoke-SqliteQuery -Connection $cnV -Sql 'SELECT COUNT(*) AS c FROM t'
+    if ([long]$cntV.Rows[0]['c'] -ne 0) { throw 'vendor path query failed' }
+    $cnV.Connection.Close()
+
     Write-Host 'SQLITE NUGET CHECK: ALL PASS'
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
