@@ -106,9 +106,18 @@ try {
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x',1,'extra')) } catch { $threw = $true }
     if (!$threw) { throw 'over-bound parameters were not rejected' }
-    # 空文字 TEXT は null ではなく空文字として返る
-    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('', 1))
-    $empty = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items'
+    # パラメータ数不足は拒否(未束縛 ? が NULL 化して黙って成功扱いになるのを防ぐ)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x')) } catch { $threw = $true }
+    if (!$threw) { throw 'missing parameters were not rejected' }
+    # 末尾コメント付きの有効な単一文は拒否しない(複数文と誤判定しない)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); -- memo' -Parameters @('c1',1))
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); /* c */' -Parameters @('c2',2))
+    $cntC = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT COUNT(*) AS c FROM items WHERE "Display Name" IN (?,?)' -Parameters @('c1','c2')
+    if ([long]$cntC.Rows[0]['c'] -ne 2) { throw "trailing-comment inserts failed: $($cntC.Rows[0]['c'])" }
+    # 空文字 TEXT は null ではなく空文字として返る(一意マーカー Qty=999 で対象行を特定)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('', 999))
+    $empty = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 999'
     if ($empty.Rows[0]['v'] -is [DBNull] -or $null -eq $empty.Rows[0]['v']) { throw 'empty text returned null' }
     if ([string]$empty.Rows[0]['v'] -ne '') { throw "empty text mangled: '$($empty.Rows[0]['v'])'" }
     # 影響行数: 0 行更新は 0 を返す

@@ -30,6 +30,16 @@ public static class WinSqlite
     static extern int prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, out IntPtr tail);
     [DllImport(DLL, EntryPoint = "sqlite3_changes")]
     public static extern int changes(IntPtr db);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_parameter_count")]
+    static extern int bind_parameter_count(IntPtr stmt);
+
+    // プレースホルダ数とバインド値数の不一致を拒否(不足時は未束縛 ? が NULL 化して黙るため)
+    public static void CheckParamCount(IntPtr stmt, int supplied)
+    {
+        int needed = bind_parameter_count(stmt);
+        if (supplied != needed)
+            throw new Exception("parameter count mismatch: SQL has " + needed + " placeholder(s), got " + supplied + " value(s)");
+    }
 
     // C API は NUL 終端を期待するため末尾に 0 を足す(GetBytes だけでは終端しない)
     static byte[] Utf8Bytes(string s)
@@ -112,17 +122,36 @@ public static class WinSqlite
     static bool HasTrailingSql(IntPtr tail)
     {
         if (tail == IntPtr.Zero) return false;
-        int len = 0;
-        bool nonWhitespace = false;
-        while (len < 4096)
+        int i = 0;
+        while (i < 4096)
         {
-            byte b = Marshal.ReadByte(tail, len);
-            if (b == 0) break;
-            if (!(b == 32 || b == 9 || b == 10 || b == 13)) nonWhitespace = true;
-            len++;
+            byte b = Marshal.ReadByte(tail, i);
+            if (b == 0) return false;                                   // NUL: 後続なし
+            if (b == 32 || b == 9 || b == 10 || b == 13) { i++; continue; }
+            byte next = (i + 1 < 4096) ? Marshal.ReadByte(tail, i + 1) : (byte)0;
+            if (b == 45 && next == 45)                                  // "--" 行コメント: 行末までskip
+            {
+                i += 2;
+                while (i < 4096) { byte c = Marshal.ReadByte(tail, i); if (c == 0) return false; if (c == 10) { i++; break; } i++; }
+                continue;
+            }
+            if (b == 47 && next == 42)                                  // "/*" ブロックコメント: "*/" までskip
+            {
+                i += 2;
+                bool closed = false;
+                while (i < 4096)
+                {
+                    byte c = Marshal.ReadByte(tail, i);
+                    if (c == 0) return false;
+                    if (c == 42 && i + 1 < 4096 && Marshal.ReadByte(tail, i + 1) == 47) { i += 2; closed = true; break; }
+                    i++;
+                }
+                if (!closed) return true;                               // 閉じないブロックコメントは後続とみなす
+                continue;
+            }
+            return true;                                                // その他の非空白内容: 後続 SQL あり
         }
-        if (len >= 4096) return true;
-        return nonWhitespace;
+        return true;                                                    // 検査上限到達: 見落とし防止で拒否
     }
 
     public static int NonQuery(IntPtr db, string sql, object[] parameters)
@@ -136,6 +165,7 @@ public static class WinSqlite
         if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped (inspect the full SQL string)"); }
         try
         {
+            CheckParamCount(stmt, parameters != null ? parameters.Length : 0);
             if (parameters != null)
                 for (int i = 0; i < parameters.Length; i++) Bind(stmt, i + 1, parameters[i]);
             rc = step(stmt);
@@ -165,6 +195,7 @@ public static class WinSqlite
                 while (dt.Columns.Contains(nm)) { k++; nm = baseName + "_" + k; }
                 dt.Columns.Add(nm, typeof(object));
             }
+            CheckParamCount(stmt, parameters != null ? parameters.Length : 0);
             if (parameters != null)
                 for (int i = 0; i < parameters.Length; i++) Bind(stmt, i + 1, parameters[i]);
             while ((rc = step(stmt)) == SQLITE_ROW)
@@ -305,6 +336,40 @@ function Get-SqliteNuGetAssembly {
     throw "System.Data.SQLite.dll が見つかりません。nuget install System.Data.SQLite.Core -OutputDirectory packages を実行するか、`$script:SqliteNuGetDir を設定してください。"
 }
 
+# プレースホルダ(?)の数を数える(文字列リテラル・行コメント・ブロックコメント・[] 引用を除く)。
+# nuget 経路のパラメータ数一致検査に使う(winsqlite3 経路は sqlite3_bind_parameter_count で正確に検査)
+function Count-SqlitePlaceholders([string]$Sql) {
+    $count = 0
+    $quote = [char]0
+    $chars = $Sql.ToCharArray()
+    for ($i = 0; $i -lt $chars.Length; $i++) {
+        $c = $chars[$i]
+        if ($quote -ne [char]0) {
+            if ($c -eq $quote) {
+                if ($quote -eq [char]"'" -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq [char]"'") { $i++; continue }  # '' エスケープ
+                $quote = [char]0
+            }
+            continue
+        }
+        if ($c -eq "'" -or $c -eq '"') { $quote = $c; continue }
+        if ($c -eq '[') { $quote = [char]']'; continue }
+        if ($c -eq '-' -and $i + 1 -lt $chars.Length -and $chars[$i+1] -eq '-') {
+            while ($i + 1 -lt $chars.Length -and $chars[$i+1] -ne "`n") { $i++ }
+            continue
+        }
+        if ($c -eq '/') {
+            if ($i + 1 -lt $chars.Length -and $chars[$i+1] -eq '*') {
+                $i += 2
+                while ($i + 1 -lt $chars.Length -and -not ($chars[$i] -eq '*' -and $chars[$i+1] -eq '/')) { $i++ }
+                $i++   # '/' を指す(ループの i++ で closing の次に進む)
+                continue
+            }
+        }
+        if ($c -eq '?') { $count++ }
+    }
+    return $count
+}
+
 function Invoke-SqliteQuery {
     param(
         [Parameter(Mandatory=$true)]$Connection,
@@ -320,6 +385,14 @@ function Invoke-SqliteQuery {
         } else { $params = @($Parameters) }
     }
     if ($Connection.Provider -eq 'nuget') {
+        $supplied = 0
+        if ($null -ne $Parameters) {
+            if ($Parameters -is [System.Collections.IDictionary]) { $supplied = $Parameters.Count }
+            elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) { $supplied = @($Parameters).Count }
+            else { $supplied = 1 }
+        }
+        $needed = Count-SqlitePlaceholders $Sql
+        if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
         $cmd.CommandText = $Sql
         Add-SqliteParameters -Command $cmd -Parameters $Parameters
@@ -339,6 +412,14 @@ function Invoke-SqliteNonQuery {
         $Parameters = $null
     )
     if ($Connection.Provider -eq 'nuget') {
+        $supplied = 0
+        if ($null -ne $Parameters) {
+            if ($Parameters -is [System.Collections.IDictionary]) { $supplied = $Parameters.Count }
+            elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) { $supplied = @($Parameters).Count }
+            else { $supplied = 1 }
+        }
+        $needed = Count-SqlitePlaceholders $Sql
+        if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
         $cmd.CommandText = $Sql
         Add-SqliteParameters -Command $cmd -Parameters $Parameters

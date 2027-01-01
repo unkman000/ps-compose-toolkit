@@ -42,6 +42,10 @@ try {
     # UPDATE が実際に走ったことを別値の再取得で検証(0 行更新でも Id 一致するだけだと検出できないため)
     $osaka = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT "Note" FROM prefs WHERE "Name" = ?' -Parameters @('大阪')
     if ([string]$osaka.Rows[0]['Note'] -ne 'v2') { throw "nuget upsert did not update: Note=$($osaka.Rows[0]['Note'])" }
+    # パラメータ数不足は拒否(winsqlite3 経路と同じ契約: 未束縛 ? が NULL 化して黙らない)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name","Note") VALUES (?,?)' -Parameters @('only')) } catch { $threw = $true }
+    if (!$threw) { throw 'missing parameters were not rejected (nuget)' }
     $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
     $cn.Connection.Close()

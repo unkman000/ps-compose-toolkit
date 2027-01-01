@@ -14,7 +14,7 @@
 
 AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 
-- `New-SqliteConnection -DbPath <path> [-Provider winsqlite3|nuget]` — 接続ファクトリ。Provider 省略時は設定ファイル/引数で選択(未指定なら `winsqlite3`)
+- `New-SqliteConnection -DbPath <path> [-Provider winsqlite3|nuget]` — 接続ファクトリ。Provider 省略時は `winsqlite3`。設定ファイルによる選択(`store.backend`)は後続変更(引擎ディスパッチ)で扱う
 - `Invoke-SqliteQuery` / `Invoke-SqliteNonQuery` — DataTable / 影響行数を返す(AccessDb の Invoke-AccessQuery/NonQuery 相当)
 - `Initialize-SqliteStore -DbPath <path> -AppJson <merged>` — DB を新規生成 + 基本 DDL(T_Log/M_Workflow/M_WorkflowStep)+ app.json テーブルの add-only 同期(AccessDb の Initialize-Store 相当。drop/rename しない)
 - `Merge-SqliteRow` — キー引き当ての upsert。方式は **SELECT+UPDATE/INSERT に確定**(AccessDb の Merge-Row と同方式。一意制約への依存なく、キー列に制約が無くても動作する)
