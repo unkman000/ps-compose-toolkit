@@ -297,6 +297,10 @@ function Set-SqliteNuGetDir {
     if (!(Test-Path -LiteralPath (Join-Path $Path 'System.Data.SQLite.dll'))) {
         throw "System.Data.SQLite.dll not found in: $Path"
     }
+    # 設定時の PowerShell の現在位置基準で絶対化する(作業場所変更後の解釈ズレを防ぐ)
+    if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        $Path = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $Path))
+    }
     # System.Data.SQLite は <dir>\<arch>\SQLite.Interop.dll を事前読み込みする。
     # arch subdir に無い場合、<dir> 内から対応ビット数のものをコピーする
     $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
@@ -351,6 +355,7 @@ function Get-SqliteNuGetAssembly {
 function Count-SqlitePlaceholders([string]$Sql) {
     $count = 0
     $quote = [char]0
+    $numbered = @()   # ?NNN は重複して数えない(?1 + ?1 は 1 個)
     $chars = $Sql.ToCharArray()
     for ($i = 0; $i -lt $chars.Length; $i++) {
         $c = $chars[$i]
@@ -375,7 +380,18 @@ function Count-SqlitePlaceholders([string]$Sql) {
                 continue
             }
         }
-        if ($c -eq '?') { $count++ }
+        if ($c -eq '?') {
+            $j = $i + 1
+            $num = ''
+            while ($j -lt $chars.Length -and $chars[$j] -match '[0-9]') { $num += $chars[$j]; $j++ }
+            if ($num -ne '') {
+                if ($numbered -notcontains $num) { $numbered += $num; $count++ }
+                $i = $j - 1
+            } else {
+                $count++
+            }
+            continue
+        }
     }
     return $count
 }

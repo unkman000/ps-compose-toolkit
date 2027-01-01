@@ -129,6 +129,9 @@ try {
         $expected = [System.IO.Path]::GetFullPath((Join-Path $tmp 'rel-check.db'))
         if ($resolved -ne $expected) { throw "relative path resolved to wrong base: $resolved (expected $expected)" }
     } finally { Pop-Location }
+    # 番号付きパラメータ ?1 の再利用(1 個として数え、値 1 個で成功する)
+    $numP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ?1 AS x, ?1 AS y' -Parameters @(42)
+    if ([long]$numP.Rows[0]['x'] -ne 42 -or [long]$numP.Rows[0]['y'] -ne 42) { throw "numbered parameter failed: $($numP.Rows[0]['x'])/$($numP.Rows[0]['y'])" }
     # RETURNING 付きの書き込みは成功として扱い、行を重複させない
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items (''Display Name'',''Qty'') VALUES (''ret-test'', 9) RETURNING ''Id''')
     $retCount = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT COUNT(*) AS c FROM items WHERE "Display Name" = ?' -Parameters @('ret-test')

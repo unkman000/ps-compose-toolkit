@@ -48,6 +48,9 @@ try {
     if (!$threw) { throw 'missing parameters were not rejected (nuget)' }
     # バッククォート引用の ? はプレースホルダと数えない(有効な SQL を誤拒否しない)
     [void](Invoke-SqliteQuery -Connection $cn -Sql 'SELECT 1 AS `?`')
+    # 番号付きパラメータ ?1 の再利用(1 個として数え、値 1 個で成功する)
+    $numN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT ?1 AS x' -Parameters @(42)
+    if ([long]$numN.Rows[0]['x'] -ne 42) { throw "numbered parameter failed (nuget): $($numN.Rows[0]['x'])" }
     $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
     $cn.Connection.Close()
