@@ -96,7 +96,7 @@ Application の Action を追加・変更するときのテスト設計。Platfo
 - **単位**: 部品 1 個 = 1 チェック(`tests/check-<name>.ps1`)。Action 固有の処理は Action ごとに 1 チェック。1 チェックに複数の責務を詰めない
 - **ヘッドレス / UI の分離**: UI を必要としない検証は CLI で完結させ(`run-headless.ps1` の 7 種)、UI を必要とする検証は `check-gui*` 系に分離する。UI を必要とするチェックは実行手順(起動・対象選択)を先に書く
 - **契約の束縛**: spec と code がずれないよう、仕様↔コードの束縛チェック(`check-contracts.ps1`)を同じ PR に含める。仕様変更とコード変更は同じチェックで検証する
-- **境界・異常系・失敗時の副作用**: 正常系だけでなく、境界値・不正入力・失敗時の副作用(書き込み先の退避/復元、残存ファイル)を 1 つ以上確認する。書き込み先は temp を優先し、実データは退避と復元の扱い(5 章の注意)をテスト内に明記する
+- **境界・異常系・失敗時の副作用**: 正常系だけでなく、境界値・不正入力・失敗時の副作用(書き込み先の退避/復元、残存ファイル)の**各観点**を確認する(該当しない観点はその旨を明記)。書き込み先は temp を優先し、実データは退避と復元の扱い(5 章の注意)をテスト内に明記する
 - **安全設計**: 一時ファイルと一意マーカーで対象を特定し、プロセスの強制終了は行わない(未保存編集を守る)。外部アプリを操作する場合は `apps/rpa-demo` と同じ安全設計(マーカー分離・期限付きクローズ確認)に従う
 - **CI 登録**: 新しいチェックは 2 か所に登録する。UI 非依存なら `tests/run-headless.ps1` の `$checks` と `.github/workflows/tests.yml` の headless ジョブ一覧の両方に、UI が必要なら `tests.yml` の gui-spike ジョブに実行ステップを追加する(`check-uia.ps1` も gui-spike で実行)。UI 非依存のチェックは `tests/run-headless.ps1` に追加する際、終了コード 0 に加えて出力に「ALL PASS」「ALL CLEAN」「ALL OK」のいずれかを含む成功メッセージを出す
 - **検証の記録**: 実行した revision・結果・失敗理由を `results/` に残し、未実行の検証は未検証として区別する
@@ -112,7 +112,7 @@ pack.cmd
 
 ## 7. UiA ヘルパー(UiaRpa モジュール / 外部アプリ自動操作 / RPA)
 
-UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出した **0.3.0 候補**です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
+UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出したモジュールで、**実装済み(PR #68)** です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
 
 ### エクスポートされる関数
 
@@ -148,7 +148,7 @@ $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close
 if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window did not close cleanly' }
 ```
 
-- **状態/スコープ**: 0.3.0 候補。オーナー承認の最小スコープは上記 3 関数と安全設計のみ(値の読み書きは ValuePattern を呼び出し側で使う。プロセス強制終了やワークフロー実行は含まない)。
+- **状態/スコープ**: 実装済み(PR #68)。オーナー承認の最小スコープは上記 3 関数と安全設計のみ(値の読み書きは ValuePattern を呼び出し側で使う。プロセス強制終了やワークフロー実行は含まない)。
 - **安全設計**(spike 踏襲・実測記録: `results/uia-rpa-spike.json`): プロセスの強制終了(`Stop-Process`)は行わない(利用者の未保存編集を守る)。クローズは `WindowPattern.Close()` のみ。
 - **マーカー分離**: ウィンドウタイトルに一意マーカー(例: GUID)を付け、同種の他のウィンドウに触れないようにする。
 - **ロケール非依存**: 編集領域は Name ではなく ControlType(新メモ帳=Document、クラシック=Edit)+ ValuePattern で特定する。
