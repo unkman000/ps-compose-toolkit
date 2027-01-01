@@ -61,13 +61,20 @@ try {
     if ($again.Rows.Count -ne 1 -or [long]$again.Rows[0]['Id'] -ne $id1 -or [double]$again.Rows[0]['Amount'] -ne 200) { throw 'add-only sync destroyed data' }
     [void][WinSqlite]::close_v2($cn.Db)
 
-    # --- 5. failure: corrupted db file must throw (not hang, not partial success) ---
+    # --- 5. failure: 正常ヘッダ(100 バイト)を保持したままスキーマページを破損し、実読取エラーを検証 ---
+    # (8 バイトのゴミではヘッダ検査で拒否されクエリに到達しないため、破損读取の検証にならない)
     $bad = Join-Path $tmp 'bad.db'
-    [System.IO.File]::WriteAllBytes($bad, [byte[]](0xDE,0xAD,0xBE,0xEF,0,0,0,0))
+    Initialize-SqliteStore -DbPath $bad | Out-Null
+    $fs = [System.IO.File]::Open($bad, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
+    try {
+        $junk = New-Object byte[] 2000
+        (New-Object System.Random(42)).NextBytes($junk)
+        $fs.Seek(100, [System.IO.SeekOrigin]::Begin) | Out-Null
+        $fs.Write($junk, 0, $junk.Length)
+    } finally { $fs.Close() }
     $threw = $false
     try {
         $cnBad = New-SqliteConnection -DbPath $bad
-        # SELECT 1 はファイルを読まないため、実読取を伴うクエリで発火させる
         [void](Invoke-SqliteQuery -Connection $cnBad -Sql 'SELECT name FROM sqlite_master')
         [void][WinSqlite]::close_v2($cnBad.Db)
     } catch { $threw = $true }
@@ -126,6 +133,16 @@ try {
     $blobP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 3'
     $bp = $blobP.Rows[0]['v']
     if (-not ($bp -is [byte[]]) -or $bp.Length -ne 3 -or $bp[0] -ne 0 -or $bp[1] -ne 255 -or $bp[2] -ne 65) { throw "byte[] param roundtrip failed: $($bp -join ',')" }
+    # BLOB キーの Merge-SqliteRow(INSERT+UPDATE 同一キー。@($key) の展開で壊れないこと)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE kt (Id INTEGER PRIMARY KEY AUTOINCREMENT, K BLOB, V TEXT)')
+    $idBk = Merge-SqliteRow -Connection $cn2 -Table 'kt' -KeyField 'K' -Row @{ K = [byte[]](0,255,65); V = 'x' }
+    $idBk2 = Merge-SqliteRow -Connection $cn2 -Table 'kt' -KeyField 'K' -Row @{ K = [byte[]](0,255,65); V = 'y' }
+    if ($idBk -ne $idBk2) { throw "BLOB key upsert ids differ: $idBk / $idBk2" }
+    $kb = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "V" FROM kt WHERE "K" = ?' -Parameters @([byte[]](0,255,65))
+    if ([string]$kb.Rows[0]['V'] -ne 'y') { throw "BLOB key update failed: $($kb.Rows[0]['V'])" }
+    # 名前付きプレースホルダー :v(winsqlite3 はネイティブに受理する)
+    $named = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS x' -Parameters @(42)
+    if ([long]$named.Rows[0]['x'] -ne 42) { throw "named param failed: $($named.Rows[0]['x'])" }
     # 明示的 NULL パラメータ @($null) は 1 パラメータとして NULL バインドされる(単一 $null に潰れない)
     $nullP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ? AS v' -Parameters @($null)
     if (-not ($nullP.Rows[0]['v'] -is [DBNull])) { throw "null param failed: $($nullP.Rows[0]['v'])" }

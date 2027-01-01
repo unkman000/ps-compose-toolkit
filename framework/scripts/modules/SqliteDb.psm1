@@ -270,6 +270,8 @@ function New-SqliteConnection {
         if (-not ('System.Data.SQLite.SQLiteConnection' -as [type])) { Add-Type -Path $dll }
         $cs = New-Object System.Data.SQLite.SQLiteConnectionStringBuilder
         $cs.DataSource = $DbPath
+        # プーリング無効: Close() 後もファイルハンドルを保持すると DB ファイルがロックされるため
+        $cs.Pooling = $false
         $cn = New-Object System.Data.SQLite.SQLiteConnection $cs.ConnectionString
         $cn.Open()
         return [PSCustomObject]@{ Provider = 'nuget'; Connection = $cn }
@@ -395,6 +397,18 @@ function Count-SqlitePlaceholders([string]$Sql) {
             }
             continue
         }
+        if ($c -eq ':' -or $c -eq '@' -or $c -eq '$') {
+            # 名前付きプレースホルダー :name / @name / $name(異なる名前を各 1 個として数える)
+            $j = $i + 1
+            $nm = ''
+            while ($j -lt $chars.Length -and ($chars[$j] -match '[A-Za-z0-9_]')) { $nm += $chars[$j]; $j++ }
+            if ($nm -ne '') {
+                $tag = "$($c)$nm"
+                if ($numbered -notcontains $tag) { $numbered += $tag; $count++ }
+                $i = $j - 1
+            }
+            continue
+        }
     }
     return $count
 }
@@ -469,14 +483,22 @@ function Add-SqliteParameters {
     # byte[] 等を展開しないよう正規化ヘルパ経由(object[] を 1 要素として保持)。
     # @() で包まない: ヘルパは comma ラップで配列を返すため @() だとネストする
     $values = ConvertTo-SqliteParamArray $Parameters
-    # SQLiteParameterCollection に AddWithValue が無いため明示的 SQLiteParameter で追加
+    # SQLiteParameterCollection に AddWithValue が無いため明示的 SQLiteParameter で追加。
+    # 辞書形式(IDictionary)のときはキーを参数名としてバインドする(:v/@v/$v 名前付き対応。
+    # System.Data.SQLite は名前付きプレースホルダーに名前付き参数を要求するため)
+    $isDict = $Parameters -is [System.Collections.IDictionary]
+    $dictKeys = @()
+    if ($isDict) { foreach ($k in $Parameters.Keys) { $dictKeys += [string]$k } }
+    $idx = 0
     foreach ($v in $values) {
         $p = New-Object System.Data.SQLite.SQLiteParameter
+        if ($isDict -and $idx -lt $dictKeys.Count) { $p.ParameterName = $dictKeys[$idx] }
         if ($null -eq $v) { $p.Value = [DBNull]::Value }
         elseif ($v -is [bool]) { $p.Value = $(if ($v) { 1 } else { 0 }) }
         elseif ($v -is [DateTime]) { $p.Value = $v.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
         else { $p.Value = $v }
         [void]$Command.Parameters.Add($p)
+        $idx++
     }
 }
 
@@ -618,7 +640,8 @@ function Merge-SqliteRow {
     }
     $names = @($Row.Keys)
     $key = $Row[$KeyField]
-    $found = Invoke-SqliteQuery -Connection $Connection -Sql ('SELECT "Id" FROM ' + (Get-SqliteIdent $Table) + ' WHERE ' + (Get-SqliteIdent $KeyField) + ' = ?') -Parameters @($key)
+    # (,$key) で包む: @($key) は byte[] キーを個々のバイトに展開するため(BLOB キー対応)
+    $found = Invoke-SqliteQuery -Connection $Connection -Sql ('SELECT "Id" FROM ' + (Get-SqliteIdent $Table) + ' WHERE ' + (Get-SqliteIdent $KeyField) + ' = ?') -Parameters (,$key)
     if ($found.Rows.Count -gt 0) {
         $id = [long]$found.Rows[0]['Id']
         # 既存行の更新対象から Id(自動採番 PK)を除外する。Row に Id が含まれても SET しない

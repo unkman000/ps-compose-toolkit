@@ -64,17 +64,28 @@ try {
     if (!$threw) { throw 'non-SQLite file was accepted (nuget provider)' }
     if ($msg -notmatch 'not a SQLite database') { throw "rejection message mismatch: $msg" }
 
-    # --- 3. 失敗系: 壊れた DB は throw ---
+    # --- 3. 失敗系: 正常ヘッダ(100 バイト)を保持したままスキーマページを破損し、実読取エラーを検証 ---
+    # 初期化は winsqlite3 経路で行う(System.Data.SQLite は Close 後もファイナイライザまで
+    # ファイルハンドルを保持し、nuget 経路だと破損書き込みの File.Open がロックされるため)
     $bad = Join-Path $tmp 'bad.db'
-    [System.IO.File]::WriteAllBytes($bad, [byte[]](0xDE,0xAD,0xBE,0xEF,0,0,0,0))
+    Initialize-SqliteStore -DbPath $bad | Out-Null
+    $fs = [System.IO.File]::Open($bad, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
+    try {
+        $junk = New-Object byte[] 2000
+        (New-Object System.Random(42)).NextBytes($junk)
+        $fs.Seek(100, [System.IO.SeekOrigin]::Begin) | Out-Null
+        $fs.Write($junk, 0, $junk.Length)
+    } finally { $fs.Close() }
     $threw = $false
     try {
         $cnBad = New-SqliteConnection -DbPath $bad -Provider nuget
-        # SELECT 1 はファイルを読まないため、実読取を伴うクエリで発火させる
         [void](Invoke-SqliteQuery -Connection $cnBad -Sql 'SELECT name FROM sqlite_master')
         $cnBad.Connection.Close()
     } catch { $threw = $true }
     if (!$threw) { throw 'corrupt db did not throw' }
+    # 名前付きプレースホルダー :v(スキャナが 1 個として数え、辞書形式の参数名でバインドされること)
+    $namedN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS x' -Parameters @{ v = 42 }
+    if ([long]$namedN.Rows[0]['x'] -ne 42) { throw "named param failed (nuget): $($namedN.Rows[0]['x'])" }
 
     # --- 4. Set-SqliteNuGetDir 経路: packages 以外のカスタムディレクトリから接続+クエリ ---
     # 新プロセスで実行する(同プロセスだと packages 経路で型が読み込み済みになり Add-Type が
