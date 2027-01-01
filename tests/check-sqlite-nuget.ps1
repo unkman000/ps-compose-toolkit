@@ -85,11 +85,12 @@ try {
         $fs.Write($junk, 0, $junk.Length)
     } finally { $fs.Close() }
     $threw = $false
+    $cnBad = $null
     try {
         $cnBad = New-SqliteConnection -DbPath $bad -Provider nuget
         [void](Invoke-SqliteQuery -Connection $cnBad -Sql 'SELECT name FROM sqlite_master')
-        $cnBad.Connection.Close()
     } catch { $threw = $true }
+    finally { if ($cnBad) { $cnBad.Connection.Close() } }   # 成否に関わらず接続を解放
     if (!$threw) { throw 'corrupt db did not throw' }
 
     # --- 4. Set-SqliteNuGetDir 経路: packages 以外のカスタムディレクトリから接続+クエリ ---

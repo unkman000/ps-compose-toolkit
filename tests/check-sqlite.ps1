@@ -73,11 +73,12 @@ try {
         $fs.Write($junk, 0, $junk.Length)
     } finally { $fs.Close() }
     $threw = $false
+    $cnBad = $null
     try {
         $cnBad = New-SqliteConnection -DbPath $bad
         [void](Invoke-SqliteQuery -Connection $cnBad -Sql 'SELECT name FROM sqlite_master')
-        [void][WinSqlite]::close_v2($cnBad.Db)
     } catch { $threw = $true }
+    finally { if ($cnBad) { [void][WinSqlite]::close_v2($cnBad.Db) } }   # 成否に関わらず接続を解放(一時ファイル残存防止)
     if (!$threw) { throw 'corrupt db did not throw' }
 
     # --- 6. failure: ファイルをディレクトリ代わりにしたパスは throw ---
@@ -107,7 +108,7 @@ try {
     if (@($cols3 | Where-Object { $_ -eq 'A"B' }).Count -ne 1) { throw "escaped-quote column duplicated: $($cols3 -join ',')" }
     # 複数文 SQL は拒否(最初の文だけ実行して成功扱いになるのを防ぐ)
     $threw = $false
-    try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x',1,'y',2)) } catch { $threw = $true }
+    try { [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @('x',1)) } catch { $threw = $true }
     if (!$threw) { throw 'multiple statements were not rejected' }
     # プレースホルダより多いバインドは拒否(bind 戻り値検査。Param 不足のまま黙って成功扱いになるのを防ぐ)
     $threw = $false
@@ -168,7 +169,7 @@ try {
     Initialize-SqliteStore -DbPath $dbO -AppJson ([PSCustomObject]@{ tables = $ordDict }) | Out-Null
     $cnO = New-SqliteConnection -DbPath $dbO
     $tabsO = @(Invoke-SqliteQuery -Connection $cnO -Sql "SELECT name FROM sqlite_master WHERE type='table'").Rows | ForEach-Object { [string]$_['name'] }
-    if ($tabsO -notcontains 'Å' -or $tabsO -notcontains 'å') { throw "unicode-case tables missing: $($tabsO -join ',')" }
+    if ($tabsO -cnotcontains 'Å' -or $tabsO -cnotcontains 'å') { throw "unicode-case tables missing: $($tabsO -join ',')" }
     [void][WinSqlite]::close_v2($cnO.Db)
     # 相対パスは PowerShell の現在位置(Get-Location)基準で絶対化される(プロセス CWD ではない)
     Push-Location $tmp
@@ -200,7 +201,7 @@ try {
     ) } } }) | Out-Null
     $cnU = New-SqliteConnection -DbPath $dbU
     $colsU = @(Invoke-SqliteQuery -Connection $cnU -Sql 'PRAGMA table_info(t1)').Rows | ForEach-Object { [string]$_['name'] }
-    if ($colsU -notcontains 'å') { throw "unicode-case column missing: $($colsU -join ',')" }
+    if ($colsU -cnotcontains 'å') { throw "unicode-case column missing: $($colsU -join ',')" }
     [void][WinSqlite]::close_v2($cnU.Db)
     # 番号付きパラメータ ?1 の再利用(1 個として数え、値 1 個で成功する)
     $numP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ?1 AS x, ?1 AS y' -Parameters @(42)

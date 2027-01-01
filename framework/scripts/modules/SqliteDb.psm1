@@ -33,7 +33,7 @@ public static class WinSqlite
     [DllImport(DLL, EntryPoint = "sqlite3_bind_parameter_count")]
     static extern int bind_parameter_count(IntPtr stmt);
     [DllImport(DLL, EntryPoint = "sqlite3_bind_parameter_index")]
-    static extern int bind_parameter_index(IntPtr stmt, string name);
+    static extern int bind_parameter_index(IntPtr stmt, byte[] name);   // UTF-8 でマーシャリング(CP932 環境の ANSI 変換による名前不一致を防ぐ)
 
     // プレースホルダ数とバインド値数の不一致を拒否(不足時は未束縛 ? が NULL 化して黙るため)
     public static void CheckParamCount(IntPtr stmt, int supplied)
@@ -190,7 +190,7 @@ public static class WinSqlite
     {
         foreach (char prefix in new char[] { ':', '@', '$' })
         {
-            int idx = bind_parameter_index(stmt, prefix + name);
+            int idx = bind_parameter_index(stmt, Utf8Bytes(prefix + name));
             if (idx != 0) return idx;
         }
         return 0;
@@ -667,17 +667,27 @@ function Initialize-SqliteStore {
             'M_Workflow'     = @('"WorkflowId" TEXT PRIMARY KEY', '"Name" TEXT', '"IsActive" INTEGER')
             'M_WorkflowStep' = @('"StepId" INTEGER PRIMARY KEY AUTOINCREMENT', '"WorkflowId" TEXT', '"StepOrder" INTEGER', '"ActionName" TEXT', '"Parameters" TEXT', '"Note" TEXT', '"IsActive" INTEGER', '"ValidFrom" TEXT', '"ValidTo" TEXT')
         }
-        # $defs のキー = Get-SqliteIdentKey(テーブル名)(ASCII 大小区別なし・Unicode 区別)。
-        # 値は元テーブル名と列定義を保持する([ordered] 辞書は Unicode を同一視するため、
-        # 元名をキーにすると Å/å の片方が上書きされる)
-        $defs = [ordered]@{}
-        foreach ($k in $baseTables.Keys) { $defs[(Get-SqliteIdentKey $k)] = @{ Name = $k; Cols = $baseTables[$k] } }
+        # $defs: List(挿入順)+ Ordinal Dictionary(キー=Get-SqliteIdentKey)。
+        # PS の @{} / [ordered]@{} はキーの Unicode 大文字小文字を同一視するため Å/å が打ち消し合う。
+        # 同一キー(ASCII 大小区別なし)は後勝ち(ベース定義を AppJson が上書きする语义を維持)
+        $defsList = New-Object 'System.Collections.Generic.List[object]'
+        $defsIndex = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
+        foreach ($k in $baseTables.Keys) {
+            $key = Get-SqliteIdentKey $k
+            $entry = @{ Key = $key; Name = $k; Cols = $baseTables[$k] }
+            if ($defsIndex.ContainsKey($key)) { $defsList[$defsIndex[$key]] = $entry }
+            else { $defsIndex[$key] = $defsList.Count; $defsList.Add($entry) }
+        }
         if ($AppJson -and $AppJson.tables) {
             foreach ($prop in (Get-SqliteEntries $AppJson.tables)) {
-                $defs[(Get-SqliteIdentKey $prop.Name)] = @{
+                $key = Get-SqliteIdentKey $prop.Name
+                $entry = @{
+                    Key  = $key
                     Name = $prop.Name
                     Cols = @($prop.Value.fields | ForEach-Object { '{0} {1}' -f (Get-SqliteIdent $_.name), (Get-SqliteDDLType $_.type) })
                 }
+                if ($defsIndex.ContainsKey($key)) { $defsList[$defsIndex[$key]] = $entry }
+                else { $defsIndex[$key] = $defsList.Count; $defsList.Add($entry) }
             }
         }
 
@@ -687,19 +697,18 @@ function Initialize-SqliteStore {
         $existing = New-Object 'System.Collections.Generic.HashSet[string]'
         $tblDt = Invoke-SqliteQuery -Connection $conn -Sql "SELECT name FROM sqlite_master WHERE type='table'"
         foreach ($r in $tblDt.Rows) { [void]$existing.Add((Get-SqliteIdentKey ([string]$r['name']))) }
-        $colCache = @{}
-        foreach ($key in $defs.Keys) {
-            if ($existing.Contains($key)) {
+        $colCache = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.HashSet[string]]' ([System.StringComparer]::Ordinal)
+        foreach ($def in $defsList) {
+            if ($existing.Contains($def.Key)) {
                 $have = New-Object 'System.Collections.Generic.HashSet[string]'
-                $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $defs[$key].Name) + ')')
+                $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $def.Name) + ')')
                 foreach ($r in $infoDt.Rows) { [void]$have.Add((Get-SqliteIdentKey ([string]$r['name']))) }
-                $colCache[$key] = $have
+                $colCache[$def.Key] = $have
             }
         }
 
-        foreach ($key in $defs.Keys) {
-            $def = $defs[$key]
-            if (!$existing.Contains($key)) {
+        foreach ($def in $defsList) {
+            if (!$existing.Contains($def.Key)) {
                 $hasOwnPk = ($def.Cols | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
@@ -712,7 +721,7 @@ function Initialize-SqliteStore {
                     $colName = $null
                     if ($col -match '^\s*"((?:[^"]|"")*)"') { $colName = $Matches[1] -replace '""', '"' }
                     elseif ($col -match '^\s*([^\s\[]+)') { $colName = $Matches[1] }
-                    if ($colName -and !$colCache[$key].Contains((Get-SqliteIdentKey $colName))) {
+                    if ($colName -and !$colCache[$def.Key].Contains((Get-SqliteIdentKey $colName))) {
                         [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $def.Name) + ' ADD COLUMN ' + $col))
                     }
                 }
