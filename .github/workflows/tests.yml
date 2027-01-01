@@ -43,8 +43,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages -NonInteractive -ExcludeVersion
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-sqlite-nuget.ps1"
+          # リストア後に DLL の実在を検査(不在のままチェックが SKIP して成功扱いになるのを防ぐ)
+          $dll = Get-ChildItem -Path packages -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dll) { throw 'nuget restore produced no System.Data.SQLite.dll' }
+          $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-sqlite-nuget.ps1" 2>&1 | Out-String
+          Write-Host $out
           if ($LASTEXITCODE -ne 0) { throw "check-sqlite-nuget failed (exit $LASTEXITCODE)" }
+          if ($out -notmatch 'ALL PASS') { throw 'check-sqlite-nuget did not report ALL PASS (skipped?)' }
 
       - name: pack (Launcher build + ZIP + MANIFEST)
         shell: cmd
