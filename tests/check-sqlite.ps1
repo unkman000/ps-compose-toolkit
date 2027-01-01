@@ -123,6 +123,8 @@ try {
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?); /* c */' -Parameters @('c2',2))
     $cntC = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT COUNT(*) AS c FROM items WHERE "Display Name" IN (?,?)' -Parameters @('c1','c2')
     if ([long]$cntC.Rows[0]['c'] -ne 2) { throw "trailing-comment inserts failed: $($cntC.Rows[0]['c'])" }
+    $byteType = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT typeof(?) AS storage' -Parameters @([byte]255)
+    if ($byteType.Rows[0]['storage'] -ne 'integer') { throw 'byte parameter was not bound as INTEGER' }
     # BLOB は byte[] のまま返る(column_text 経由の文字列変換をしない)
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql "INSERT INTO items (""Display Name"",""Qty"") VALUES (X'41424343', 8)")
     $blob = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 8'
@@ -139,7 +141,7 @@ try {
     $idBk = Merge-SqliteRow -Connection $cn2 -Table 'kt' -KeyField 'K' -Row @{ K = [byte[]](0,255,65); V = 'x' }
     $idBk2 = Merge-SqliteRow -Connection $cn2 -Table 'kt' -KeyField 'K' -Row @{ K = [byte[]](0,255,65); V = 'y' }
     if ($idBk -ne $idBk2) { throw "BLOB key upsert ids differ: $idBk / $idBk2" }
-    $kb = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "V" FROM kt WHERE "K" = ?' -Parameters @([byte[]](0,255,65))
+    $kb = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "V" FROM kt WHERE "K" = ?' -Parameters ([byte[]](0,255,65))
     if ([string]$kb.Rows[0]['V'] -ne 'y') { throw "BLOB key update failed: $($kb.Rows[0]['V'])" }
     # 名前付きプレースホルダー :v(winsqlite3 はネイティブに受理する)
     $named = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS x' -Parameters @(42)

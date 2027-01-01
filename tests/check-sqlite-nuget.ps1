@@ -56,6 +56,8 @@ try {
     # 名前付きプレースホルダー :v(スキャナが 1 個として数え、辞書形式の参数名でバインドされること)
     $namedN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS x' -Parameters @{ v = 42 }
     if ([long]$namedN.Rows[0]['x'] -ne 42) { throw "named param failed (nuget): $($namedN.Rows[0]['x'])" }
+    $unicodeN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :名前 AS x' -Parameters @{ 名前 = 42 }
+    if ([long]$unicodeN.Rows[0]['x'] -ne 42) { throw "Unicode named param failed (nuget): $($unicodeN.Rows[0]['x'])" }
     # 辞書形式の名前付きはキー-値対応を保持(順序に依らない。winsqlite3 経路と同じ結果)
     [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE np (a TEXT, b TEXT)')
     [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO np (a,b) VALUES (:a,:b)' -Parameters ([ordered]@{ b = 'B'; a = 'A' }))
@@ -73,10 +75,9 @@ try {
     if ($msg -notmatch 'not a SQLite database') { throw "rejection message mismatch: $msg" }
 
     # --- 3. 失敗系: 正常ヘッダ(100 バイト)を保持したままスキーマページを破損し、実読取エラーを検証 ---
-    # 初期化は winsqlite3 経路で行う(System.Data.SQLite は Close 後もファイナイライザまで
-    # ファイルハンドルを保持し、nuget 経路だと破損書き込みの File.Open がロックされるため)
+    # NuGet 初期化直後に排他的に書き込みを開けることも確認する
     $bad = Join-Path $tmp 'bad.db'
-    Initialize-SqliteStore -DbPath $bad | Out-Null
+    Initialize-SqliteStore -DbPath $bad -Provider nuget | Out-Null
     $fs = [System.IO.File]::Open($bad, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
     try {
         $junk = New-Object byte[] 2000

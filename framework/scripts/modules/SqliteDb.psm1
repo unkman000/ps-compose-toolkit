@@ -112,7 +112,7 @@ public static class WinSqlite
         if (v is bool) { rc = bind_int64(stmt, i, ((bool)v) ? 1 : 0); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
         if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); rc = bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_text16 failed (" + rc + ") at index " + i); return; }
         // 符号付き/符号なしの整数型はすべて INTEGER としてバインド(nuget 経路と同じ保存型)
-        if (v is long || v is int || v is short || v is sbyte || v is ushort || v is uint || v is ulong) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
+        if (v is long || v is int || v is short || v is sbyte || v is byte || v is ushort || v is uint || v is ulong) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
         // decimal は REAL(double)として保存。桁落ちのある近似保存であることは既知の制限(精度が必要な列は TEXT/整数を使う)
         if (v is double || v is float || v is decimal) { rc = bind_double(stmt, i, Convert.ToDouble(v)); if (rc != 0) throw new Exception("sqlite3_bind_double failed (" + rc + ") at index " + i); return; }
         if (v is byte[]) { byte[] bb = (byte[])v; rc = bind_blob(stmt, i, bb, bb.Length, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_blob failed (" + rc + ") at index " + i); return; }
@@ -362,7 +362,12 @@ function New-SqliteConnection {
         # プーリング無効: Close() 後もファイルハンドルを保持すると DB ファイルがロックされるため
         $cs.Pooling = $false
         $cn = New-Object System.Data.SQLite.SQLiteConnection $cs.ConnectionString
-        $cn.Open()
+        try {
+            $cn.Open()
+        } catch {
+            $cn.Dispose()
+            throw
+        }
         return [PSCustomObject]@{ Provider = 'nuget'; Connection = $cn }
     }
 
@@ -490,7 +495,7 @@ function Count-SqlitePlaceholders([string]$Sql) {
             # 名前付きプレースホルダー :name / @name / $name(異なる名前を各 1 個として数える)
             $j = $i + 1
             $nm = ''
-            while ($j -lt $chars.Length -and ($chars[$j] -match '[A-Za-z0-9_]')) { $nm += $chars[$j]; $j++ }
+            while ($j -lt $chars.Length -and ($chars[$j] -cmatch '[A-Za-z0-9_\x80-\uFFFF]')) { $nm += $chars[$j]; $j++ }
             if ($nm -ne '') {
                 $tag = "$($c)$nm"
                 if ($numbered -notcontains $tag) { $numbered += $tag; $count++ }
@@ -534,12 +539,16 @@ function Invoke-SqliteQuery {
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
-        $cmd.CommandText = $Sql
-        Add-SqliteParameters -Command $cmd -Parameters $Parameters
-        $da = New-Object System.Data.SQLite.SQLiteDataAdapter $cmd
-        $dt = New-Object System.Data.DataTable
-        [void]$da.Fill($dt)
-        return ,$dt
+        try {
+            $cmd.CommandText = $Sql
+            Add-SqliteParameters -Command $cmd -Parameters $Parameters
+            $da = New-Object System.Data.SQLite.SQLiteDataAdapter $cmd
+            try {
+                $dt = New-Object System.Data.DataTable
+                [void]$da.Fill($dt)
+                return ,$dt
+            } finally { $da.Dispose() }
+        } finally { $cmd.Dispose() }
     }
     # , で包んで PS パイプラインの DataTable 展開(行の列挙)を防ぐ
     if ($Parameters -is [System.Collections.IDictionary]) {
@@ -565,9 +574,11 @@ function Invoke-SqliteNonQuery {
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
-        $cmd.CommandText = $Sql
-        Add-SqliteParameters -Command $cmd -Parameters $Parameters
-        return $cmd.ExecuteNonQuery()
+        try {
+            $cmd.CommandText = $Sql
+            Add-SqliteParameters -Command $cmd -Parameters $Parameters
+            return $cmd.ExecuteNonQuery()
+        } finally { $cmd.Dispose() }
     }
     $params = ConvertTo-SqliteParamArray $Parameters
     if ($Parameters -is [System.Collections.IDictionary]) {
@@ -729,7 +740,7 @@ function Initialize-SqliteStore {
             }
         }
     } finally {
-        if ($conn.Provider -eq 'nuget') { $conn.Connection.Close() } else { [void][WinSqlite]::close_v2($conn.Db) }
+        if ($conn.Provider -eq 'nuget') { $conn.Connection.Dispose() } else { [void][WinSqlite]::close_v2($conn.Db) }
     }
     $DbPath
 }
@@ -791,8 +802,10 @@ function Merge-SqliteRow {
     if ($Connection.Provider -eq 'nuget') {
         # SQLiteConnection 自体に ExecuteScalar は無いためコマンド経由
         $cmd = $Connection.Connection.CreateCommand()
-        $cmd.CommandText = 'SELECT last_insert_rowid()'
-        return [long]$cmd.ExecuteScalar()
+        try {
+            $cmd.CommandText = 'SELECT last_insert_rowid()'
+            return [long]$cmd.ExecuteScalar()
+        } finally { $cmd.Dispose() }
     }
     return [long][WinSqlite]::last_insert_rowid($Connection.Db)
 }
