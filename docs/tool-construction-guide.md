@@ -89,6 +89,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
 - テストは失敗時に throw し、最後に PASS を表示します(throw-assert 方式)。check-access / check-workflow 等の書き込み先は temp accdb・temp CSV ですが、**check-workflow の入力 CSV(`data\in\customers.csv`)はフィクスチャ自己修復によりテスト用フィクスチャへ置き換わります**(次の注意を参照)。また **check-apps は実 `data\data.accdb` と `data\out\customers_result.csv` を書き換えます**
 - 失敗した場合: エラーメッセージの最終行が原因(多くは ACE プロバイダまたはパス)
 
+## 5b. テスト設計指針(Application の詳細)
+
+Application の Action を追加・変更するときのテスト設計。Platform の 9 種(5 章)は Platform 自身のセルフチェックで、Application 固有の検証はここを踏襲する。
+
+- **単位**: 部品 1 個 = 1 チェック(`tests/check-<name>.ps1`)。Action 固有の処理は Action ごとに 1 チェック。1 チェックに複数の責務を詰めない
+- **ヘッドレス / UI の分離**: UI を必要としない検証は CLI で完結させ(`run-headless.ps1` の 7 種)、UI を必要とする検証は `check-gui*` 系に分離する。UI を必要とするチェックは実行手順(起動・対象選択)を先に書く
+- **契約の束縛**: spec と code がずれないよう、仕様↔コードの束縛チェック(`check-contracts.ps1`)を同じ PR に含める。仕様変更とコード変更は同じチェックで検証する
+- **境界・異常系・失敗時の副作用**: 正常系だけでなく、境界値・不正入力・失敗時の副作用(書き込み先の退避/復元、残存ファイル)の**各観点**を確認する(該当しない観点はその旨を明記)。書き込み先は temp を優先し、実データは退避と復元の扱い(5 章の注意)をテスト内に明記する
+- **安全設計**: 一時ファイルと一意マーカーで対象を特定し、プロセスの強制終了は行わない(未保存編集を守る)。外部アプリを操作する場合は `apps/rpa-demo` と同じ安全設計(マーカー分離・期限付きクローズ確認)に従う
+- **CI 登録**: 新しいチェックは 2 か所に登録する。UI 非依存なら `tests/run-headless.ps1` の `$checks` と `.github/workflows/tests.yml` の headless ジョブ一覧の両方に、UI が必要なら `tests.yml` の gui-spike ジョブに実行ステップを追加する(`check-uia.ps1` も gui-spike で実行)。UI 非依存のチェックは `tests/run-headless.ps1` に追加する際、終了コード 0 に加えて出力に「ALL PASS」「ALL CLEAN」「ALL OK」のいずれかを含む成功メッセージを出す
+- **検証の記録**: 実行した revision・結果・失敗理由を `results/` に残し、未実行の検証は未検証として区別する
+
 ## 6. パッケージングと配布
 
 ```bat

@@ -35,7 +35,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 6. データ処理・実行制御の構成 | サンプル動作確認済み+**実測済み(2026-12-30)** | 大量データ・非同期を計測: 10,000 行/約 70 秒のジョブで UI 固まり 0%(ウォッチドッグ実測。`probe-ui-freeze.ps1` は **2 秒未満の停止は検出できない**点に留意)→ **非同期化は見送り**(`results/measurement-2026-12-30.json`) |
 | 7a. テスト資産の存在 | **あり+CI 常設(2026-12-30)** | `tests/check-*.ps1` 9 種(+check-contracts: spec↔code 束縛検査)。全 PR の CI でヘッドレス検証+GUI 検証が自動実行(PR #51)。**UI に依存しないテストは CLI で完結させる**(owner 方針 2026-12-30): ヘッドレス check は CLI のみで完結し、一括実行は `tests/run-headless.ps1`。UI を必要とするテストは check-gui* 系に分離 |
 | 7b. Application の最低限の動作確認手順 | **整備済み・検証済み** | `docs/tool-construction-guide.md` として整備。R1 実証検証(fresh clone)で起動・ジョブ実行・8 テスト全 PASS(結果: `results/r1-guide-verification.json`) |
-| 7c. Application の詳細なテスト設計指針 | 将来課題 | — |
+| 7c. Application の詳細なテスト設計指針 | 完了 | tool-construction-guide.md 5b 節(PR #71) |
 | 8a. パッケージ生成 | 実績あり(v0.0.8) | 配布スコープの MANIFEST.json を pack 時に自動生成(`new-dist-manifest.ps1`)。MSB3644 警告はクリーン環境で要確認 |
 | 8b. 配布物の展開 | **検証済み(2026-12-28)** | apply.ps1/README.md/MANIFEST.json を同梱。README に fresh 手順を追記 |
 | 8c. 展開後のワークスペース整理 | **検証済み(2026-12-28)** | fresh 展開で apply.ps1 -DryRun: Orphans 0 / Missing 0 を確認(data/ は MANIFEST スコープ外) |
@@ -98,7 +98,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 - 高度化(部分実装の強化: Logger メッセージ ID 一元管理、FileIo 文字コード判別、検索画面——実業務 Application 側の必要性が実確認されてから)
 - **エディタ(候補、owner 指定 2026-12-30)**: アプリ定義(app.json)/ワークフロー定義の編集支援。形態(スタンドアロン GUI/メニュー統合/外部エディタ連携)と対象範囲は採否時に定義
 - **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`。**モジュール化とガイド追加は実装済み(PR #68)** で、本項は以降の判断(本格化の範囲)を扱う
-- 配布運用(7c テスト設計指針、3b App 単位の部品選択機構、別 Windows・クリーン環境検証)
+- 配布運用(7c テスト設計指針は完了、3b App 単位の部品選択機構、別 Windows・クリーン環境検証)
 - 実測は実施済み(2026-12-30): 非同期化は UI 固まり未観測(2 秒未満は検出不可能)のため**見送り**(判断材料: `results/measurement-2026-12-30.json`)。**タイマーは未計測**: 既存の `tools/measure-etl.ps1`/`tools/probe-ui-freeze.ps1` はタイマー計測機能を持たないため、タイマーの計測には計測ツールの新規作成または既存ツールの拡張が必要
 - Phase 2(実業務 Application)移行の判断
 
