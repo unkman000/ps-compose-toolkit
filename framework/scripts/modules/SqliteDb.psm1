@@ -180,7 +180,9 @@ function New-SqliteConnection {
             $head = New-Object byte[] 16
             [void]$fs.Read($head, 0, 16)
         } finally { $fs.Close() }
-        if ([System.Text.Encoding]::ASCII.GetString($head) -notmatch '^SQLite format 3') {
+        # マジックは "SQLite format 3"(15 バイト)+ NUL。末尾 NUL まで一致で比較する
+        $magic = [System.Text.Encoding]::ASCII.GetString($head, 0, 15)
+        if ($magic -ne 'SQLite format 3' -or $head[15] -ne 0) {
             throw "not a SQLite database (existing file is not 'SQLite format 3'): $DbPath"
         }
     }
@@ -419,6 +421,7 @@ function Merge-SqliteRow {
         $id = [long]$found.Rows[0]['Id']
         # 既存行の更新対象から Id(自動採番 PK)を除外する。Row に Id が含まれても SET しない
         $updNames = @($names | Where-Object { $_ -ne 'Id' })
+        if ($updNames.Count -eq 0) { return $id }   # 更新列がなければ既存 Id をそのまま返す
         $set = ($updNames | ForEach-Object { '{0} = ?' -f (Get-SqliteIdent $_) }) -join ', '
         $vals = @($updNames | ForEach-Object { $Row[$_] }) + @($id)
         [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
