@@ -103,6 +103,49 @@ Write-Host 'VENDOR PATH OK'
     $vout = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $vendorScript 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or $vout -notmatch 'VENDOR PATH OK') { throw "vendor path test failed: $vout" }
 
+    # --- 5. add-only 再同期: 列追加 + 既存データ保持(winsqlite3 と同じ検証項目) ---
+    $dbR = Join-Path $tmp 'resync.db'
+    $f1 = [PSCustomObject]@{ name = 'A'; type = 'text' }
+    Initialize-SqliteStore -DbPath $dbR -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ t = [PSCustomObject]@{ fields = @($f1) } } }) -Provider nuget | Out-Null
+    $cnR = New-SqliteConnection -DbPath $dbR -Provider nuget
+    [void](Invoke-SqliteNonQuery -Connection $cnR -Sql 'INSERT INTO t ("A") VALUES (?)' -Parameters @('keepme'))
+    $f2 = [PSCustomObject]@{ name = 'B'; type = 'text' }
+    Initialize-SqliteStore -DbPath $dbR -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ t = [PSCustomObject]@{ fields = @($f1, $f2) } } }) -Provider nuget | Out-Null
+    $colsR = @(Invoke-SqliteQuery -Connection $cnR -Sql 'PRAGMA table_info(t)').Rows | ForEach-Object { [string]$_['name'] }
+    if ($colsR -notcontains 'B') { throw "nuget add-only: B column missing: $($colsR -join ',')" }
+    $keptR = Invoke-SqliteQuery -Connection $cnR -Sql 'SELECT "A" FROM t'
+    if ([string]$keptR.Rows[0]['A'] -ne 'keepme') { throw "nuget add-only: data lost: $($keptR.Rows[0]['A'])" }
+    $cnR.Connection.Close()
+
+    # --- 6. NULL/bool/date 往復(winsqlite3 と同じ検証項目) ---
+    $dbT = Join-Path $tmp 'types.db'
+    $tf = @(
+        [PSCustomObject]@{ name = 'Txt'; type = 'text' }
+        [PSCustomObject]@{ name = 'Num'; type = 'number' }
+        [PSCustomObject]@{ name = 'Dt';  type = 'date' }
+        [PSCustomObject]@{ name = 'Bl';  type = 'bool' }
+        [PSCustomObject]@{ name = 'Lk';  type = 'lookup' }
+    )
+    Initialize-SqliteStore -DbPath $dbT -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ ty = [PSCustomObject]@{ fields = $tf } } }) -Provider nuget | Out-Null
+    $cnT = New-SqliteConnection -DbPath $dbT -Provider nuget
+    $d = Get-Date '2026-03-04 05:06:07'
+    [void](Invoke-SqliteNonQuery -Connection $cnT -Sql 'INSERT INTO ty ("Txt","Num","Dt","Bl","Lk") VALUES (?,?,?,?,?)' -Parameters @('v', 1.5, $d, $true, $null))
+    $row = (Invoke-SqliteQuery -Connection $cnT -Sql 'SELECT * FROM ty').Rows[0]
+    if ([string]$row['Txt'] -ne 'v') { throw "nuget text roundtrip: $($row['Txt'])" }
+    if ([double]$row['Num'] -ne 1.5) { throw "nuget number roundtrip: $($row['Num'])" }
+    if ([string]$row['Dt'] -notmatch '^2026-03-04') { throw "nuget date roundtrip: $($row['Dt'])" }
+    if ([long]$row['Bl'] -ne 1) { throw "nuget bool roundtrip: $($row['Bl'])" }
+    if (-not ($row['Lk'] -is [DBNull])) { throw "nuget null roundtrip: $($row['Lk'])" }
+    $cnT.Connection.Close()
+
+    # --- 7. 不正パス拒否 + 失敗時の副作用なし(winsqlite3 と同じ検証項目) ---
+    $blockerR = Join-Path $tmp 'blockerr'
+    Set-Content -LiteralPath $blockerR -Value 'x'
+    $threw = $false
+    try { Initialize-SqliteStore -DbPath (Join-Path $blockerR 'app.db') -Provider nuget | Out-Null } catch { $threw = $true }
+    if (!$threw) { throw 'nuget: file-as-directory path did not throw' }
+    if (Test-Path -LiteralPath (Join-Path $blockerR 'app.db')) { throw 'nuget: partial db created on failure' }
+
     Write-Host 'SQLITE NUGET CHECK: ALL PASS'
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

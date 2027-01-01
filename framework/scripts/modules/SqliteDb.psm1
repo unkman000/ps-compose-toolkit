@@ -495,6 +495,16 @@ function Get-SqliteDDLType([string]$Type) {
 
 function Get-SqliteIdent([string]$Name) { '"' + ($Name -replace '"', '""') + '"' }
 
+# SQLite の識別子照合キー: ASCII の大文字小文字は同一視(SQLite の仕様)し、
+# Unicode(Å/å 等)は区別する。Ordinal HashSet に this キーを入れることで両立させる
+function Get-SqliteIdentKey([string]$Name) {
+    $chars = $Name.ToCharArray()
+    for ($i = 0; $i -lt $chars.Length; $i++) {
+        if ($chars[$i] -lt 128) { $chars[$i] = [char]::ToUpperInvariant($chars[$i]) }
+    }
+    return -join $chars
+}
+
 # Hashtable と PSCustomObject の両方を列挙する(Get-MergedTables の tables は Hashtable のため
 # PSObject.Properties だけだと空になる。AccessDb の Get-Entries と同方式)
 function Get-SqliteEntries($Obj) {
@@ -542,23 +552,24 @@ function Initialize-SqliteStore {
             }
         }
 
-        # 既存テーブル/列。SQLite は Å と å を別の識別子と扱うため、キャッシュは
-        # Ordinal(Unicode 大小区別)の HashSet を使う(PS の @{} は Unicode を同一視する)
-        $existing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        # 既存テーブル/列のキャッシュ。SQLite は ASCII の大文字小文字を同一視するが
+        # Unicode(Å/å 等)は区別する → ASCII 正規化キー + Ordinal HashSet で両立する
+        # (PS の @{} は Unicode まで同一視するため使えない)
+        $existing = New-Object 'System.Collections.Generic.HashSet[string]'
         $tblDt = Invoke-SqliteQuery -Connection $conn -Sql "SELECT name FROM sqlite_master WHERE type='table'"
-        foreach ($r in $tblDt.Rows) { [void]$existing.Add([string]$r['name']) }
+        foreach ($r in $tblDt.Rows) { [void]$existing.Add((Get-SqliteIdentKey ([string]$r['name']))) }
         $colCache = @{}
         foreach ($name in $defs.Keys) {
-            if ($existing.Contains($name)) {
-                $have = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            if ($existing.Contains((Get-SqliteIdentKey $name))) {
+                $have = New-Object 'System.Collections.Generic.HashSet[string]'
                 $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $name) + ')')
-                foreach ($r in $infoDt.Rows) { [void]$have.Add([string]$r['name']) }
+                foreach ($r in $infoDt.Rows) { [void]$have.Add((Get-SqliteIdentKey ([string]$r['name']))) }
                 $colCache[$name] = $have
             }
         }
 
         foreach ($name in $defs.Keys) {
-            if (!$existing.Contains($name)) {
+            if (!$existing.Contains((Get-SqliteIdentKey $name))) {
                 $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
@@ -571,7 +582,7 @@ function Initialize-SqliteStore {
                     $colName = $null
                     if ($col -match '^\s*"((?:[^"]|"")*)"') { $colName = $Matches[1] -replace '""', '"' }
                     elseif ($col -match '^\s*([^\s\[]+)') { $colName = $Matches[1] }
-                    if ($colName -and !$colCache[$name].Contains($colName)) {
+                    if ($colName -and !$colCache[$name].Contains((Get-SqliteIdentKey $colName))) {
                         [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $name) + ' ADD COLUMN ' + $col))
                     }
                 }

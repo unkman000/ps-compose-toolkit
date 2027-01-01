@@ -129,6 +129,15 @@ try {
         $expected = [System.IO.Path]::GetFullPath((Join-Path $tmp 'rel-check.db'))
         if ($resolved -ne $expected) { throw "relative path resolved to wrong base: $resolved (expected $expected)" }
     } finally { Pop-Location }
+    # SQLite は ASCII の大文字小文字を同一視する(Name/name は同一列。再同期で列が増えないこと)
+    $colsBefore = @(Invoke-SqliteQuery -Connection $cn2 -Sql 'PRAGMA table_info(items)').Rows.Count
+    Initialize-SqliteStore -DbPath $db2 -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ items = [PSCustomObject]@{ fields = @(
+        [PSCustomObject]@{ name = 'display name'; type = 'text' }
+        [PSCustomObject]@{ name = 'QTY'; type = 'number' }
+        [PSCustomObject]@{ name = 'a"b'; type = 'text' }
+    ) } } }) | Out-Null
+    $colsAfter = @(Invoke-SqliteQuery -Connection $cn2 -Sql 'PRAGMA table_info(items)').Rows.Count
+    if ($colsAfter -ne $colsBefore) { throw "ASCII-case resync changed column count: $colsBefore -> $colsAfter" }
     # Initialize-SqliteStore は :memory: を拒否(関数終了でインメモリ DB が破棄され返り値パスが無意味になるため)
     $threw = $false
     try { Initialize-SqliteStore -DbPath ':memory:' | Out-Null } catch { $threw = $true }
