@@ -262,7 +262,7 @@ function Set-SqliteNuGetDir {
     $archDir = Join-Path $Path $arch
     if (!(Test-Path -LiteralPath (Join-Path $archDir 'SQLite.Interop.dll'))) {
         $src = Get-ChildItem -LiteralPath $Path -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
+            Where-Object { $_.Directory.Name -eq $arch } | Select-Object -First 1
         if (!$src) {
             $src = Get-ChildItem -LiteralPath $Path -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
         }
@@ -292,7 +292,7 @@ function Get-SqliteNuGetAssembly {
             if (-not ('System.Data.SQLite.SQLiteConnection' -as [type])) {
                 $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
                 $interop = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
-                    Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
+                    Where-Object { $_.Directory.Name -eq $arch } | Select-Object -First 1
                 if ($interop) {
                     $targetDir = Join-Path $found.Directory.FullName $arch
                     if (!(Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
