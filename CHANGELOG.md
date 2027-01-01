@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ### Changed
 
-- リリース/配布方針(オプションB)を決定: MyApp の実名化・リリース整備は当面行わず、タグのみ維持。ZIP 本格化とリネームは実業務部署先決定時に対応(決定記録: `docs/development-roadmap.md`・PR #67・遡及 OpenSpec 提案 `record-release-policy-option-b`)
+- リリース/配布方針(オプションB)を決定: MyApp の実名化・リリース整備は当面行わず、タグのみ維持。ZIP 本格化とリネームは実業務部署先決定時に**判断する**(実施は未決定。決定記録: `docs/development-roadmap.md`・PR #67・遡及 OpenSpec 提案 `record-release-policy-option-b`)
 
 ### Added
 
