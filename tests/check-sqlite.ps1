@@ -121,6 +121,25 @@ try {
     $bv = $blob.Rows[0]['v']
     if (-not ($bv -is [byte[]])) { throw "BLOB not byte[]: $($bv.GetType().FullName)" }
     if ($bv.Length -ne 4 -or $bv[0] -ne 0x41 -or $bv[1] -ne 0x42 -or $bv[2] -ne 0x43 -or $bv[3] -ne 0x43) { throw "BLOB content wrong: $($bv -join ',')" }
+    # byte[] パラメータは bind_blob でバインドされる("System.Byte[]" 文字列にならない)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO items ("Display Name","Qty") VALUES (?,?)' -Parameters @([byte[]](0,255,65), 3))
+    $blobP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "Display Name" AS v FROM items WHERE "Qty" = 3'
+    $bp = $blobP.Rows[0]['v']
+    if (-not ($bp -is [byte[]]) -or $bp.Length -ne 3 -or $bp[0] -ne 0 -or $bp[1] -ne 255 -or $bp[2] -ne 65) { throw "byte[] param roundtrip failed: $($bp -join ',')" }
+    # 長い列名(4096 文字超)は切り詰められない
+    $longAlias = 'a' * 4097
+    $longQ = Invoke-SqliteQuery -Connection $cn2 -Sql ("SELECT 1 AS " + $longAlias)
+    if ($longQ.Columns[0].ColumnName.Length -ne 4097) { throw "long column name truncated: $($longQ.Columns[0].ColumnName.Length)" }
+    # Unicode テーブル名は区別される(Å と å は別テーブル。$defs が上書きしないこと)
+    $ordDict = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $ordDict['Å'] = [PSCustomObject]@{ fields = @([PSCustomObject]@{ name = 'X'; type = 'text' }) }
+    $ordDict['å'] = [PSCustomObject]@{ fields = @([PSCustomObject]@{ name = 'X'; type = 'text' }) }
+    $dbO = Join-Path $tmp 'uni-tables.db'
+    Initialize-SqliteStore -DbPath $dbO -AppJson ([PSCustomObject]@{ tables = $ordDict }) | Out-Null
+    $cnO = New-SqliteConnection -DbPath $dbO
+    $tabsO = @(Invoke-SqliteQuery -Connection $cnO -Sql "SELECT name FROM sqlite_master WHERE type='table'").Rows | ForEach-Object { [string]$_['name'] }
+    if ($tabsO -notcontains 'Å' -or $tabsO -notcontains 'å') { throw "unicode-case tables missing: $($tabsO -join ',')" }
+    [void][WinSqlite]::close_v2($cnO.Db)
     # 相対パスは PowerShell の現在位置(Get-Location)基準で絶対化される(プロセス CWD ではない)
     Push-Location $tmp
     try {

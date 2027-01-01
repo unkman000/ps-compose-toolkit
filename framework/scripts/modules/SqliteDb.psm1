@@ -54,6 +54,7 @@ public static class WinSqlite
     [DllImport(DLL, EntryPoint = "sqlite3_bind_null")] public static extern int bind_null(IntPtr stmt, int i);
     [DllImport(DLL, EntryPoint = "sqlite3_bind_int64")] public static extern int bind_int64(IntPtr stmt, int i, long v);
     [DllImport(DLL, EntryPoint = "sqlite3_bind_double")] public static extern int bind_double(IntPtr stmt, int i, double v);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_blob")] static extern int bind_blob(IntPtr stmt, int i, byte[] v, int n, IntPtr destructor);
     [DllImport(DLL, CharSet = CharSet.Unicode, EntryPoint = "sqlite3_bind_text16")]
     public static extern int bind_text16(IntPtr stmt, int i, string v, int n, IntPtr destructor);
     [DllImport(DLL, EntryPoint = "sqlite3_column_count")] public static extern int column_count(IntPtr stmt);
@@ -83,21 +84,22 @@ public static class WinSqlite
         IntPtr p = errmsg(db);
         if (p == IntPtr.Zero) return "(unknown)";
         int len = 0;
-        while (Marshal.ReadByte(p, len) != 0 && len < 4096) len++;
+        while (Marshal.ReadByte(p, len) != 0 && len < 4096) len++;   // エラー表示の制限は 4096 のまま
         return Utf8(p, len);
     }
 
     static string ColName(IntPtr stmt, int i)
     {
         IntPtr p = column_name(stmt, i);
-        return Utf8(p, Utf8Len(p));
+        return Utf8(p, Utf8Len(p, 1 << 20));   // 列名は 1MB まで完整に(4096 切り詰め禁止)
     }
-    // column_name は NUL 終端のみ保証のため、走査で長さを求める
-    static int Utf8Len(IntPtr p)
+    // column_name は NUL 終端のみ保証のため、走査で長さを求める。
+    // max は安全上限(列名は NUL まで完整に返し、4096 切り詰めで別名を壊さない)
+    static int Utf8Len(IntPtr p, int max)
     {
         if (p == IntPtr.Zero) return 0;
         int len = 0;
-        while (Marshal.ReadByte(p, len) != 0 && len < 4096) len++;
+        while (Marshal.ReadByte(p, len) != 0 && len < max) len++;
         return len;
     }
 
@@ -111,6 +113,7 @@ public static class WinSqlite
         if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); rc = bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_text16 failed (" + rc + ") at index " + i); return; }
         if (v is long || v is int || v is short) { rc = bind_int64(stmt, i, Convert.ToInt64(v)); if (rc != 0) throw new Exception("sqlite3_bind_int64 failed (" + rc + ") at index " + i); return; }
         if (v is double || v is float || v is decimal) { rc = bind_double(stmt, i, Convert.ToDouble(v)); if (rc != 0) throw new Exception("sqlite3_bind_double failed (" + rc + ") at index " + i); return; }
+        if (v is byte[]) { byte[] bb = (byte[])v; rc = bind_blob(stmt, i, bb, bb.Length, new IntPtr(-1)); if (rc != 0) throw new Exception("sqlite3_bind_blob failed (" + rc + ") at index " + i); return; }
         string ts = v.ToString();
         // 長さを明示(UTF-16 バイト長)して、文字列内 NUL でも切れないようにする
         rc = bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
@@ -544,11 +547,17 @@ function Initialize-SqliteStore {
             'M_Workflow'     = @('"WorkflowId" TEXT PRIMARY KEY', '"Name" TEXT', '"IsActive" INTEGER')
             'M_WorkflowStep' = @('"StepId" INTEGER PRIMARY KEY AUTOINCREMENT', '"WorkflowId" TEXT', '"StepOrder" INTEGER', '"ActionName" TEXT', '"Parameters" TEXT', '"Note" TEXT', '"IsActive" INTEGER', '"ValidFrom" TEXT', '"ValidTo" TEXT')
         }
+        # $defs のキー = Get-SqliteIdentKey(テーブル名)(ASCII 大小区別なし・Unicode 区別)。
+        # 値は元テーブル名と列定義を保持する([ordered] 辞書は Unicode を同一視するため、
+        # 元名をキーにすると Å/å の片方が上書きされる)
         $defs = [ordered]@{}
-        foreach ($k in $baseTables.Keys) { $defs[$k] = $baseTables[$k] }
+        foreach ($k in $baseTables.Keys) { $defs[(Get-SqliteIdentKey $k)] = @{ Name = $k; Cols = $baseTables[$k] } }
         if ($AppJson -and $AppJson.tables) {
             foreach ($prop in (Get-SqliteEntries $AppJson.tables)) {
-                $defs[$prop.Name] = @($prop.Value.fields | ForEach-Object { '{0} {1}' -f (Get-SqliteIdent $_.name), (Get-SqliteDDLType $_.type) })
+                $defs[(Get-SqliteIdentKey $prop.Name)] = @{
+                    Name = $prop.Name
+                    Cols = @($prop.Value.fields | ForEach-Object { '{0} {1}' -f (Get-SqliteIdent $_.name), (Get-SqliteDDLType $_.type) })
+                }
             }
         }
 
@@ -559,31 +568,32 @@ function Initialize-SqliteStore {
         $tblDt = Invoke-SqliteQuery -Connection $conn -Sql "SELECT name FROM sqlite_master WHERE type='table'"
         foreach ($r in $tblDt.Rows) { [void]$existing.Add((Get-SqliteIdentKey ([string]$r['name']))) }
         $colCache = @{}
-        foreach ($name in $defs.Keys) {
-            if ($existing.Contains((Get-SqliteIdentKey $name))) {
+        foreach ($key in $defs.Keys) {
+            if ($existing.Contains($key)) {
                 $have = New-Object 'System.Collections.Generic.HashSet[string]'
-                $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $name) + ')')
+                $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $defs[$key].Name) + ')')
                 foreach ($r in $infoDt.Rows) { [void]$have.Add((Get-SqliteIdentKey ([string]$r['name']))) }
-                $colCache[$name] = $have
+                $colCache[$key] = $have
             }
         }
 
-        foreach ($name in $defs.Keys) {
-            if (!$existing.Contains((Get-SqliteIdentKey $name))) {
-                $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
+        foreach ($key in $defs.Keys) {
+            $def = $defs[$key]
+            if (!$existing.Contains($key)) {
+                $hasOwnPk = ($def.Cols | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
-                $cols += $defs[$name]
-                [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('CREATE TABLE ' + (Get-SqliteIdent $name) + ' (' + ($cols -join ', ') + ')'))
+                $cols += $def.Cols
+                [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('CREATE TABLE ' + (Get-SqliteIdent $def.Name) + ' (' + ($cols -join ', ') + ')'))
             } else {
-                foreach ($col in $defs[$name]) {
+                foreach ($col in $def.Cols) {
                     # 引用付き列名("Display Name" 等)はスペースを含めて名前として扱う。
                     # "" エスケープ(A"B -> "A""B")は復号してから照合する
                     $colName = $null
                     if ($col -match '^\s*"((?:[^"]|"")*)"') { $colName = $Matches[1] -replace '""', '"' }
                     elseif ($col -match '^\s*([^\s\[]+)') { $colName = $Matches[1] }
-                    if ($colName -and !$colCache[$name].Contains((Get-SqliteIdentKey $colName))) {
-                        [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $name) + ' ADD COLUMN ' + $col))
+                    if ($colName -and !$colCache[$key].Contains((Get-SqliteIdentKey $colName))) {
+                        [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $def.Name) + ' ADD COLUMN ' + $col))
                     }
                 }
             }
