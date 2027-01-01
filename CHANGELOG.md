@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- リリース/配布方針(オプションB)を決定: MyApp の実名化・リリース整備は当面行わず、タグのみ維持。ZIP 本格化とリネームは実業務部署先決定時に対応(決定記録: `docs/development-roadmap.md`・PR #67・遡及 OpenSpec 提案 `record-release-policy-option-b`)
+
 ### Added
 
 - `tests/run-headless.ps1`: UI に依存しないテスト(ヘッドレス check 7 種)を CLI で一括実行するツール。失敗時は非ゼロ終了
