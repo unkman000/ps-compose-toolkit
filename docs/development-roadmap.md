@@ -26,7 +26,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 
 | 工程 | 状態 | 要点 |
 |---|---|---|
-| 1. Platform の準備 | サンプル動作確認済み | 8 モジュール+起動フロー。部品利用の文書はマップ/VISION のみ |
+| 1. Platform の準備 | サンプル動作確認済み | 9 モジュール+起動フロー。部品利用の文書はマップ/VISION のみ |
 | 2. Application の新規作成 | **整備済み・検証済み(2026-12-28)** | `docs/new-application-guide.md`(app.json 最小記法+Action 契約)+実例 `apps/hello/`。第三者がガイドに従い独自アプリを作成し実行できることを検証済み(`results/r3-minimal-app-verification.json`) |
 | 3a. 部品を利用したサンプルの動作 | サンプル動作確認済み | Platform(main.ps1)が読み込む共通部品を利用する構成で動作実績あり |
 | 3b. Application 単位の部品選択機構 | **未実装=最初の目標には不要・将来の拡張候補** | main.ps1 の固定読込で sample 構築は成立するため |
@@ -41,7 +41,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 | 8c. 展開後のワークスペース整理 | **検証済み(2026-12-28)** | fresh 展開で apply.ps1 -DryRun: Orphans 0 / Missing 0 を確認(data/ は MANIFEST スコープ外) |
 | 8d. 展開先での起動確認 | **検証済み(2026-12-28)** | Launcher.exe を現行レイアウト対応に修正済み。展開先から起動成功(main window created をログで確認) |
 | 9. ドキュメント整合 | **整備済み** | README 旧タイトル解消・`.hermes/plans/` 参照切れ修正は PR #1/#3 で修正済み |
-| 10. 外部アプリ操作(RPA/UiA) | **実証済み(2026-12-30)** | `apps/rpa-demo`(メモ帳の UIA 自動操作)+`tools/uia-inspect.ps1`(作成補助)。3 連続実行で安定(`results/uia-rpa-spike.json`)。ヘルパーの modules 化は 0.3.0 候補 |
+| 10. 外部アプリ操作(RPA/UiA) | **実証済み(2026-12-30)** | `apps/rpa-demo`(メモ帳の UIA 自動操作)+`tools/uia-inspect.ps1`(作成補助)。3 連続実行で安定(`results/uia-rpa-spike.json`)。ヘルパーの modules 化は実装済み(PR #68) |
 
 ## フェーズ
 
@@ -97,7 +97,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 - **SQLite データバックエンド(候補、owner 指定 2026-12-30)**: ACE の外部依存(インストール/ビット数/ランナー導入)を軽減するデータ層の選択肢。AccessDb との切り替え方式(接続ファクトリ等)と移行方法は採否時に定義
 - 高度化(部分実装の強化: Logger メッセージ ID 一元管理、FileIo 文字コード判別、検索画面——実業務 Application 側の必要性が実確認されてから)
 - **エディタ(候補、owner 指定 2026-12-30)**: アプリ定義(app.json)/ワークフロー定義の編集支援。形態(スタンドアロン GUI/メニュー統合/外部エディタ連携)と対象範囲は採否時に定義
-- **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`
+- **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`。**モジュール化とガイド追加は実装済み(PR #68)** で、本項は以降の判断(本格化の範囲)を扱う
 - 配布運用(7c テスト設計指針、3b App 単位の部品選択機構、別 Windows・クリーン環境検証)
 - 実測は実施済み(2026-12-30): 非同期化は UI 固まり未観測(2 秒未満は検出不可能)のため**見送り**(判断材料: `results/measurement-2026-12-30.json`)。**タイマーは未計測**: 既存の `tools/measure-etl.ps1`/`tools/probe-ui-freeze.ps1` はタイマー計測機能を持たないため、タイマーの計測には計測ツールの新規作成または既存ツールの拡張が必要
 - Phase 2(実業務 Application)移行の判断

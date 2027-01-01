@@ -100,7 +100,7 @@ pack.cmd
 
 ## 7. UiA ヘルパー(UiaRpa モジュール / 外部アプリ自動操作 / RPA)
 
-UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出した **0.3.0 候補**です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
+UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出したモジュールで、**実装済み(PR #68)** です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
 
 ### エクスポートされる関数
 
@@ -136,7 +136,7 @@ $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close
 if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window did not close cleanly' }
 ```
 
-- **状態/スコープ**: 0.3.0 候補。オーナー承認の最小スコープは上記 3 関数と安全設計のみ(値の読み書きは ValuePattern を呼び出し側で使う。プロセス強制終了やワークフロー実行は含まない)。
+- **状態/スコープ**: 実装済み(PR #68)。オーナー承認の最小スコープは上記 3 関数と安全設計のみ(値の読み書きは ValuePattern を呼び出し側で使う。プロセス強制終了やワークフロー実行は含まない)。
 - **安全設計**(spike 踏襲・実測記録: `results/uia-rpa-spike.json`): プロセスの強制終了(`Stop-Process`)は行わない(利用者の未保存編集を守る)。クローズは `WindowPattern.Close()` のみ。
 - **マーカー分離**: ウィンドウタイトルに一意マーカー(例: GUID)を付け、同種の他のウィンドウに触れないようにする。
 - **ロケール非依存**: 編集領域は Name ではなく ControlType(新メモ帳=Document、クラシック=Edit)+ ValuePattern で特定する。
