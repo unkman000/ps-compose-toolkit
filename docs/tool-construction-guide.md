@@ -1,4 +1,4 @@
-# ツール構築ガイド(sample App の構築・実行)
+﻿# ツール構築ガイド(sample App の構築・実行)
 
 このガイドは、既存の Platform 部品群(framework/)と sample Application(`apps/sample/`)を使ってツールを構築・実行するまでの手順です。**fresh clone したリポジトリから、この手順書に書かれた前提と手順だけで完結する**ことを目標にしています。
 
@@ -181,7 +181,7 @@ text→TEXT / number→REAL / date→TEXT(ISO8601)/ bool→INTEGER(0/1)/ lookup�
 
 - **状態(2027-01-01)**: モジュール/テスト/CI は実装済み。`store.backend=sqlite` の実行時切替は引擎層(Sync-Workflows/WorkflowRunner/handlers の `Invoke-Access*`・`BeginTransaction`・`True` リテラル耦合)のディスパッチ抽象化を伴うため**後続変更**として分割済み。既定は AccessDb のまま
 - accdb→sqlite のデータ移行ツールは範囲外(別課題)
-- winsqlite3 経路の SQL 文は ASCII 限定(非 ASCII データは bind_text16 経由で正常)。テーブル/列名は app.json 由来の ASCII を想定
+- SQL 文は UTF-8(NUL 終端バイト列)で `sqlite3_prepare_v2` に渡すため、本文に非 ASCII を含められる。テーブル名/列名は app.json 由来の値を使う前提
 - 検証: `tests/check-sqlite.ps1`(winsqlite3・ヘッドレス必須)/ `tests/check-sqlite-nuget.ps1`(NuGet・パッケージ不在時はスキップ)
 
 ## 9. このガイドの検証状況

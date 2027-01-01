@@ -94,10 +94,12 @@ public static class WinSqlite
     {
         if (v == null || v == DBNull.Value) { bind_null(stmt, i); return; }
         if (v is bool) { bind_int64(stmt, i, ((bool)v) ? 1 : 0); return; }
-        if (v is DateTime) { bind_text16(stmt, i, ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), -1, new IntPtr(-1)); return; }
+        if (v is DateTime) { string ds = ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture); bind_text16(stmt, i, ds, ds.Length * 2, new IntPtr(-1)); return; }
         if (v is long || v is int || v is short) { bind_int64(stmt, i, Convert.ToInt64(v)); return; }
         if (v is double || v is float || v is decimal) { bind_double(stmt, i, Convert.ToDouble(v)); return; }
-        bind_text16(stmt, i, v.ToString(), -1, new IntPtr(-1));
+        string ts = v.ToString();
+        // 長さを明示(UTF-16 バイト長)して、文字列内 NUL でも切れないようにする
+        bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
     }
 
     public static int NonQuery(IntPtr db, string sql, object[] parameters)
