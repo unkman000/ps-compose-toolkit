@@ -1,0 +1,60 @@
+﻿# self-check for SqliteDb.psm1 (NuGet pattern): provider switch / roundtrip / failure
+# run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\check-sqlite-nuget.ps1
+# 前提: packages/ に System.Data.SQLite.Core が復元済み不在の場合は SKIP(非ゼロ終了にしない)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$root = Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $root 'framework\scripts\modules\SqliteDb.psm1') -Force
+
+$pkgRoot = Join-Path $root 'packages'
+$dll = $null
+if (Test-Path -LiteralPath $pkgRoot) {
+    $dll = Get-ChildItem -LiteralPath $pkgRoot -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1
+}
+if (-not $dll) {
+    Write-Host 'SQLITE NUGET CHECK: SKIP (packages/ に System.Data.SQLite.Core 未復元。nuget install System.Data.SQLite.Core -OutputDirectory packages で取得)'
+    exit 0
+}
+
+$tmp = Join-Path $env:TEMP ('ite_sqlite_nuget_' + [guid]::NewGuid().ToString('N').Substring(0,8))
+New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+$db = Join-Path $tmp 'app.db'
+try {
+    $field = [PSCustomObject]@{ name = 'Name'; type = 'text' }
+    $tables = [PSCustomObject]@{ prefs = [PSCustomObject]@{ fields = @($field) } }
+    $appJson = [PSCustomObject]@{ tables = $tables }
+
+    # --- 1. nuget プロバイダで store 生成 + 接続 ---
+    Initialize-SqliteStore -DbPath $db -AppJson $appJson -Provider nuget | Out-Null
+    if (!(Test-Path -LiteralPath $db)) { throw 'db file not created' }
+    $cn = New-SqliteConnection -DbPath $db -Provider nuget
+    if ($cn.Provider -ne 'nuget') { throw 'provider mismatch' }
+
+    # --- 2. 往復(日本語 + upsert + count) ---
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name") VALUES (?)' -Parameters @('東京都'))
+    $lk = Get-SqliteLookupRows -Connection $cn -Table 'prefs' -DisplayColumn 'Name'
+    if ($lk.Rows.Count -ne 1 -or [string]$lk.Rows[0]['Name'] -ne '東京都') { throw 'japanese roundtrip failed' }
+    $id1 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪' }
+    $id2 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪' }
+    if ($id1 -ne $id2) { throw "upsert ids differ: $id1 / $id2" }
+    $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
+    if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
+    $cn.Connection.Close()
+
+    # --- 3. 失敗系: 壊れた DB は throw ---
+    $bad = Join-Path $tmp 'bad.db'
+    [System.IO.File]::WriteAllBytes($bad, [byte[]](0xDE,0xAD,0xBE,0xEF,0,0,0,0))
+    $threw = $false
+    try {
+        $cnBad = New-SqliteConnection -DbPath $bad -Provider nuget
+        # SELECT 1 はファイルを読まないため、実読取を伴うクエリで発火させる
+        [void](Invoke-SqliteQuery -Connection $cnBad -Sql 'SELECT name FROM sqlite_master')
+        $cnBad.Connection.Close()
+    } catch { $threw = $true }
+    if (!$threw) { throw 'corrupt db did not throw' }
+
+    Write-Host 'SQLITE NUGET CHECK: ALL PASS'
+} finally {
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}

@@ -45,8 +45,8 @@ AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 
 ### 4. 切り替え方式
 
-- app.json に `store: { "backend": "access" | "sqlite" }`(既定 `access`、**本変更では AccessDb を既定のまま維持**)
-- `store.backend = sqlite` のとき main.ps1 が SqliteDb を読み、`$global:Cn` を SQLite 接続にする(接続ファクトリは `New-SqliteConnection`)
+- app.json に `store: { "backend": "access" | "sqlite" }`(既定 `access`)を想定する
+- **実装の分割(2027-01-01 判明)**: 引擎層(Sync-Workflows/WorkflowRunner/handlers)が `Invoke-Access*`(OleDb 型付きパラメータ)と `BeginTransaction`/`True` リテラル(OleDb 固有)に耦合しているため、`store.backend=sqlite` の実切替にはディスパッチ層の抽象化が必要。本変更ではモジュール/テスト/CI/ドキュメントまでを提供し、main.ps1 の接続ファクトリ切替は「引擎ディスパッチ」の別 OpenSpec 変更(後続)で扱う
 - 移行方法(accdb → sqlite データ移行)は本変更の範囲外。別課題(データ移行ツール)として切り出す
 
 ### 5. テスト(ガイド 5b 節準拠)

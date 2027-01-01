@@ -1,0 +1,418 @@
+﻿# SqliteDb.psm1 - SQLite データバックエンド(winsqlite3 / NuGet の 2 パターン)
+# AccessDb.psm1 と同じ契約(add-only)。既定プロバイダは winsqlite3(System32 同梱・ゼロ依存)。
+# 制約: winsqlite3.dll は Windows 内部用途の非公開 API。Win10 1803 未満では使用不可。
+
+$script:SqliteProviders = @('winsqlite3', 'nuget')
+
+# --- winsqlite3 P/Invoke ラッパー(C#: PS 5.1 = .NET Framework のため UTF-8 復号は自前) ---
+$script:WinSqliteSrc = @'
+using System;
+using System.Data;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class WinSqlite
+{
+    const string DLL = "winsqlite3.dll";
+    const int SQLITE_ROW = 100;
+    const int SQLITE_DONE = 101;
+    const int SQLITE_OPEN_READWRITE = 0x00000002;
+    const int SQLITE_OPEN_CREATE = 0x00000004;
+    const int SQLITE_TEXT = 5;
+
+    [DllImport(DLL, CharSet = CharSet.Unicode, EntryPoint = "sqlite3_open16")]
+    public static extern int open16(string filename, out IntPtr db);
+    [DllImport(DLL, EntryPoint = "sqlite3_close_v2")] public static extern int close_v2(IntPtr db);
+    [DllImport(DLL, EntryPoint = "sqlite3_exec")]
+    public static extern int exec(IntPtr db, string sql, IntPtr cb, IntPtr arg, out IntPtr err);
+    // SQL 引数は ANSI(既定)マーシャル: sqlite3_prepare_v2/exec は UTF-8 を期待するが、
+    // 本モジュールが組む SQL は ASCII 限定(テーブル/列名は app.json 由来の ASCII を想定)。
+    // 非 ASCII データは bind_text16(UTF-16)経由なので影響なし。
+    [DllImport(DLL, EntryPoint = "sqlite3_prepare_v2")]
+    public static extern int prepare_v2(IntPtr db, string sql, int n, out IntPtr stmt, IntPtr tail);
+    [DllImport(DLL, EntryPoint = "sqlite3_step")] public static extern int step(IntPtr stmt);
+    [DllImport(DLL, EntryPoint = "sqlite3_finalize")] public static extern int finalize(IntPtr stmt);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_null")] public static extern int bind_null(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_int64")] public static extern int bind_int64(IntPtr stmt, int i, long v);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_double")] public static extern int bind_double(IntPtr stmt, int i, double v);
+    [DllImport(DLL, CharSet = CharSet.Unicode, EntryPoint = "sqlite3_bind_text16")]
+    public static extern int bind_text16(IntPtr stmt, int i, string v, int n, IntPtr destructor);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_count")] public static extern int column_count(IntPtr stmt);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_name")] public static extern IntPtr column_name(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_type")] public static extern int column_type(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_int64")] public static extern long column_int64(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_double")] public static extern double column_double(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_text")] public static extern IntPtr column_text(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_column_bytes")] public static extern int column_bytes(IntPtr stmt, int i);
+    [DllImport(DLL, EntryPoint = "sqlite3_errmsg")] public static extern IntPtr errmsg(IntPtr db);
+    [DllImport(DLL, EntryPoint = "sqlite3_last_insert_rowid")] public static extern long last_insert_rowid(IntPtr db);
+
+    // winsqlite3 のテキストは UTF-8。PtrToStringUTF8 は .NET Framework に無いため自前復号
+    static string Utf8(IntPtr p, int len)
+    {
+        if (p == IntPtr.Zero || len <= 0) return null;
+        byte[] buf = new byte[len];
+        Marshal.Copy(p, buf, 0, len);
+        return Encoding.UTF8.GetString(buf);
+    }
+
+    public static string ErrText(IntPtr db)
+    {
+        IntPtr p = errmsg(db);
+        if (p == IntPtr.Zero) return "(unknown)";
+        int len = 0;
+        while (Marshal.ReadByte(p, len) != 0 && len < 4096) len++;
+        return Utf8(p, len);
+    }
+
+    static string ColName(IntPtr stmt, int i)
+    {
+        IntPtr p = column_name(stmt, i);
+        return Utf8(p, Utf8Len(p));
+    }
+    // column_name は NUL 終端のみ保証のため、走査で長さを求める
+    static int Utf8Len(IntPtr p)
+    {
+        if (p == IntPtr.Zero) return 0;
+        int len = 0;
+        while (Marshal.ReadByte(p, len) != 0 && len < 4096) len++;
+        return len;
+    }
+
+    public static void Bind(IntPtr stmt, int i, object v)
+    {
+        if (v == null || v == DBNull.Value) { bind_null(stmt, i); return; }
+        if (v is bool) { bind_int64(stmt, i, ((bool)v) ? 1 : 0); return; }
+        if (v is DateTime) { bind_text16(stmt, i, ((DateTime)v).ToString("yyyy-MM-dd HH:mm:ss"), -1, new IntPtr(-1)); return; }
+        if (v is long || v is int || v is short) { bind_int64(stmt, i, Convert.ToInt64(v)); return; }
+        if (v is double || v is float || v is decimal) { bind_double(stmt, i, Convert.ToDouble(v)); return; }
+        bind_text16(stmt, i, v.ToString(), -1, new IntPtr(-1));
+    }
+
+    public static int NonQuery(IntPtr db, string sql, object[] parameters)
+    {
+        IntPtr stmt;
+        int rc = prepare_v2(db, sql, -1, out stmt, IntPtr.Zero);
+        if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        try
+        {
+            if (parameters != null)
+                for (int i = 0; i < parameters.Length; i++) Bind(stmt, i + 1, parameters[i]);
+            rc = step(stmt);
+            if (rc != SQLITE_DONE) throw new Exception("SQLite step failed (" + rc + "): " + ErrText(db));
+            return 1;
+        }
+        finally { finalize(stmt); }
+    }
+
+    public static DataTable Query(IntPtr db, string sql, object[] parameters)
+    {
+        IntPtr stmt;
+        int rc = prepare_v2(db, sql, -1, out stmt, IntPtr.Zero);
+        if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        var dt = new DataTable();
+        try
+        {
+            int n = column_count(stmt);
+            for (int i = 0; i < n; i++)
+            {
+                string nm = ColName(stmt, i);
+                if (dt.Columns.Contains(nm)) nm = nm + "_" + i;
+                dt.Columns.Add(nm, typeof(object));
+            }
+            if (parameters != null)
+                for (int i = 0; i < parameters.Length; i++) Bind(stmt, i + 1, parameters[i]);
+            while ((rc = step(stmt)) == SQLITE_ROW)
+            {
+                var row = dt.NewRow();
+                for (int i = 0; i < n; i++)
+                {
+                    switch (column_type(stmt, i))
+                    {
+                        case 1: row[i] = column_int64(stmt, i); break;                                    // INTEGER
+                        case 2: row[i] = column_double(stmt, i); break;                                   // FLOAT
+                        case 3: row[i] = Utf8(column_text(stmt, i), column_bytes(stmt, i)); break;        // TEXT
+                        case 4: row[i] = Utf8(column_text(stmt, i), column_bytes(stmt, i)); break;        // BLOB
+                        case 5: row[i] = DBNull.Value; break;                                             // NULL
+                        default: row[i] = DBNull.Value; break;
+                    }
+                }
+                dt.Rows.Add(row);
+            }
+            if (rc != SQLITE_DONE) throw new Exception("SQLite step failed (" + rc + "): " + ErrText(db));
+        }
+        finally { finalize(stmt); }
+        return dt;
+    }
+}
+'@
+
+function New-SqliteConnection {
+    <#
+    .SYNOPSIS
+        SQLite 接続を生成する(プロバイダ: winsqlite3=既定 / nuget=System.Data.SQLite)
+    .EXAMPLE
+        $cn = New-SqliteConnection -DbPath 'C:\app\data\app.db'
+    #>
+    param(
+        [Parameter(Mandatory=$true)][string]$DbPath,
+        [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
+    )
+    $dir = Split-Path $DbPath -Parent
+    if ($dir -and !(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+
+    if ($Provider -eq 'nuget') {
+        $dll = Get-SqliteNuGetAssembly
+        if (-not ('System.Data.SQLite.SQLiteConnection' -as [type])) { Add-Type -Path $dll }
+        $cs = New-Object System.Data.SQLite.SQLiteConnectionStringBuilder
+        $cs.DataSource = $DbPath
+        $cn = New-Object System.Data.SQLite.SQLiteConnection $cs.ConnectionString
+        $cn.Open()
+        return [PSCustomObject]@{ Provider = 'nuget'; Connection = $cn }
+    }
+
+    # winsqlite3 経路でのみ C# をコンパイル(Import 時コストを呼出側へ持たせない)
+    if (-not ('WinSqlite' -as [type])) {
+        Add-Type -TypeDefinition $script:WinSqliteSrc -Language CSharp -ReferencedAssemblies 'System.Data','System.Xml'
+    }
+    $db = [IntPtr]::Zero
+    $rc = [WinSqlite]::open16($DbPath, [ref]$db)
+    if ($rc -ne 0) { throw "SQLite open failed ($rc) for: $DbPath" }
+    return [PSCustomObject]@{ Provider = 'winsqlite3'; Db = $db }
+}
+
+function Get-SqliteNuGetAssembly {
+    # System.Data.SQLite.dll の探索順: $script:SqliteNuGetDir → リポジトリ packages/ → PATH 経由の登録先
+    if ($script:SqliteNuGetDir -and (Test-Path -LiteralPath (Join-Path $script:SqliteNuGetDir 'System.Data.SQLite.dll'))) {
+        return (Join-Path $script:SqliteNuGetDir 'System.Data.SQLite.dll')
+    }
+    # modules → scripts → framework → リポジトリルート(3 段)
+    $root = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent
+    $candidate = Join-Path $root 'packages'
+    if (Test-Path -LiteralPath $candidate) {
+        $found = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1
+        if ($found) {
+            # ネイティブ Interop を DLL と同じ場所に置く(ビット数一致は呼び出し側の責務)
+            $bitFilter = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
+            $interop = Get-ChildItem -LiteralPath $found.Directory.FullName -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match $bitFilter } | Select-Object -First 1
+            if ($interop -and $interop.FullName -ne (Join-Path $found.Directory.FullName 'SQLite.Interop.dll')) {
+                Copy-Item -LiteralPath $interop.FullName -Destination $found.Directory.FullName -Force
+            }
+            return $found.FullName
+        }
+    }
+    throw "System.Data.SQLite.dll が見つかりません。nuget install System.Data.SQLite.Core -OutputDirectory packages を実行するか、`$script:SqliteNuGetDir を設定してください。"
+}
+
+function Invoke-SqliteQuery {
+    param(
+        [Parameter(Mandatory=$true)]$Connection,
+        [Parameter(Mandatory=$true)][string]$Sql,
+        $Parameters = $null
+    )
+    $params = $null
+    if ($null -ne $Parameters) {
+        if ($Parameters -is [System.Collections.IDictionary]) {
+            $params = @(); foreach ($k in $Parameters.Keys) { $params += $Parameters[$k] }
+        } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
+            $params = @($Parameters)
+        } else { $params = @($Parameters) }
+    }
+    if ($Connection.Provider -eq 'nuget') {
+        $cmd = $Connection.Connection.CreateCommand()
+        $cmd.CommandText = $Sql
+        Add-SqliteParameters -Command $cmd -Parameters $Parameters
+        $da = New-Object System.Data.SQLite.SQLiteDataAdapter $cmd
+        $dt = New-Object System.Data.DataTable
+        [void]$da.Fill($dt)
+        return ,$dt
+    }
+    # , で包んで PS パイプラインの DataTable 展開(行の列挙)を防ぐ
+    return ,([WinSqlite]::Query($Connection.Db, $Sql, $params))
+}
+
+function Invoke-SqliteNonQuery {
+    param(
+        [Parameter(Mandatory=$true)]$Connection,
+        [Parameter(Mandatory=$true)][string]$Sql,
+        $Parameters = $null
+    )
+    if ($Connection.Provider -eq 'nuget') {
+        $cmd = $Connection.Connection.CreateCommand()
+        $cmd.CommandText = $Sql
+        Add-SqliteParameters -Command $cmd -Parameters $Parameters
+        return $cmd.ExecuteNonQuery()
+    }
+    $params = $null
+    if ($null -ne $Parameters) {
+        if ($Parameters -is [System.Collections.IDictionary]) {
+            $params = @(); foreach ($k in $Parameters.Keys) { $params += $Parameters[$k] }
+        } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
+            $params = @($Parameters)
+        } else { $params = @($Parameters) }
+    }
+    [void][WinSqlite]::NonQuery($Connection.Db, $Sql, $params)
+    return 1
+}
+
+function Add-SqliteParameters {
+    param($Command, $Parameters)
+    if ($null -eq $Parameters) { return }
+    $values = @()
+    if ($Parameters -is [System.Collections.IDictionary]) {
+        foreach ($k in $Parameters.Keys) { $values += $Parameters[$k] }
+    } elseif ($Parameters -is [System.Collections.IEnumerable] -and -not ($Parameters -is [string])) {
+        $values = @($Parameters)
+    } else { $values = @($Parameters) }
+    # SQLiteParameterCollection に AddWithValue が無いため明示的 SQLiteParameter で追加
+    foreach ($v in $values) {
+        $p = New-Object System.Data.SQLite.SQLiteParameter
+        if ($null -eq $v) { $p.Value = [DBNull]::Value }
+        elseif ($v -is [bool]) { $p.Value = $(if ($v) { 1 } else { 0 }) }
+        elseif ($v -is [DateTime]) { $p.Value = $v.ToString('yyyy-MM-dd HH:mm:ss') }
+        else { $p.Value = $v }
+        [void]$Command.Parameters.Add($p)
+    }
+}
+
+# app.json field type -> SQLite DDL 型
+function Get-SqliteDDLType([string]$Type) {
+    switch ($Type) {
+        'number' { 'REAL' }
+        'date'   { 'TEXT' }
+        'bool'   { 'INTEGER' }
+        'lookup' { 'INTEGER' }
+        default  { 'TEXT' }
+    }
+}
+
+function Get-SqliteIdent([string]$Name) { '"' + ($Name -replace '"', '""') + '"' }
+
+function Initialize-SqliteStore {
+    <#
+    .SYNOPSIS
+        SQLite DB が無ければ生成し、基本DDL(T_Log等)と app.json のテーブル/列を同期する(追加のみ)
+    .EXAMPLE
+        Initialize-SqliteStore -DbPath 'C:\app\data\app.db' -AppJson $merged
+    #>
+    param(
+        [Parameter(Mandatory=$true)][string]$DbPath,
+        $AppJson = $null,
+        [ValidateSet('winsqlite3','nuget')][string]$Provider = 'winsqlite3'
+    )
+    $conn = New-SqliteConnection -DbPath $DbPath -Provider $Provider
+    try {
+        $baseTables = [ordered]@{
+            'T_Log'          = @('"Timestamp" TEXT', '"Level" TEXT', '"Source" TEXT', '"Message" TEXT')
+            'M_Workflow'     = @('"WorkflowId" TEXT PRIMARY KEY', '"Name" TEXT', '"IsActive" INTEGER')
+            'M_WorkflowStep' = @('"StepId" INTEGER PRIMARY KEY AUTOINCREMENT', '"WorkflowId" TEXT', '"StepOrder" INTEGER', '"ActionName" TEXT', '"Parameters" TEXT', '"Note" TEXT', '"IsActive" INTEGER', '"ValidFrom" TEXT', '"ValidTo" TEXT')
+        }
+        $defs = [ordered]@{}
+        foreach ($k in $baseTables.Keys) { $defs[$k] = $baseTables[$k] }
+        if ($AppJson -and $AppJson.tables) {
+            foreach ($prop in $AppJson.tables.PSObject.Properties) {
+                $defs[$prop.Name] = @($prop.Value.fields | ForEach-Object { '{0} {1}' -f (Get-SqliteIdent $_.name), (Get-SqliteDDLType $_.type) })
+            }
+        }
+
+        # 既存テーブル/列
+        $existing = @{}
+        $tblDt = Invoke-SqliteQuery -Connection $conn -Sql "SELECT name FROM sqlite_master WHERE type='table'"
+        foreach ($r in $tblDt.Rows) { $existing[[string]$r['name']] = $true }
+        $colCache = @{}
+        foreach ($name in $defs.Keys) {
+            if ($existing.ContainsKey($name)) {
+                $have = @{}
+                $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $name) + ')')
+                foreach ($r in $infoDt.Rows) { $have[[string]$r['name']] = $true }
+                $colCache[$name] = $have
+            }
+        }
+
+        foreach ($name in $defs.Keys) {
+            if (!$existing.ContainsKey($name)) {
+                $hasOwnPk = ($defs[$name] | Where-Object { $_ -match 'AUTOINCREMENT|PRIMARY KEY' })
+                $cols = @()
+                if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
+                $cols += $defs[$name]
+                [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('CREATE TABLE ' + (Get-SqliteIdent $name) + ' (' + ($cols -join ', ') + ')'))
+            } else {
+                foreach ($col in $defs[$name]) {
+                    if ($col -match '^\s*"?([^"\s]+)"?') {
+                        $colName = $Matches[1]
+                        if (!$colCache[$name].ContainsKey($colName)) {
+                            [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $name) + ' ADD COLUMN ' + $col))
+                        }
+                    }
+                }
+            }
+        }
+    } finally {
+        if ($conn.Provider -eq 'nuget') { $conn.Connection.Close() } else { [void][WinSqlite]::close_v2($conn.Db) }
+    }
+    $DbPath
+}
+
+function Merge-SqliteRow {
+    <#
+    .SYNOPSIS
+        キーで引き当てて UPDATE / 無ければ INSERT(AccessDb の Merge-Row 相当)
+    .EXAMPLE
+        Merge-SqliteRow -Table 'customers' -KeyField 'Name' -Row @{ Name='山田'; Amount=1 }
+    #>
+    param(
+        $Connection = $null,
+        [Parameter(Mandatory=$true)][string]$Table,
+        [Parameter(Mandatory=$true)][string]$KeyField,
+        [Parameter(Mandatory=$true)]$Row
+    )
+    if ($null -eq $Connection) {
+        if ($null -eq $global:Cn) { throw "No DB connection. Provide -Connection or set `$global:Cn" }
+        $Connection = $global:Cn
+    }
+    $names = @($Row.Keys)
+    $key = $Row[$KeyField]
+    $found = Invoke-SqliteQuery -Connection $Connection -Sql ('SELECT "Id" FROM ' + (Get-SqliteIdent $Table) + ' WHERE ' + (Get-SqliteIdent $KeyField) + ' = ?') -Parameters @($key)
+    if ($found.Rows.Count -gt 0) {
+        $id = [long]$found.Rows[0]['Id']
+        $set = ($names | ForEach-Object { '{0} = ?' -f (Get-SqliteIdent $_) }) -join ', '
+        $vals = @($names | ForEach-Object { $Row[$_] }) + @($id)
+        [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
+        return $id
+    }
+    $colList = ($names | ForEach-Object { Get-SqliteIdent $_ }) -join ', '
+    $ph = (@($names) | ForEach-Object { '?' }) -join ', '
+    [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters @($names | ForEach-Object { $Row[$_] }))
+    if ($Connection.Provider -eq 'nuget') {
+        # SQLiteConnection 自体に ExecuteScalar は無いためコマンド経由
+        $cmd = $Connection.Connection.CreateCommand()
+        $cmd.CommandText = 'SELECT last_insert_rowid()'
+        return [long]$cmd.ExecuteScalar()
+    }
+    return [long][WinSqlite]::last_insert_rowid($Connection.Db)
+}
+
+function Get-SqliteLookupRows {
+    <#
+    .SYNOPSIS
+        lookup 用の選択肢 (Id + 表示列) を返す
+    .EXAMPLE
+        Get-SqliteLookupRows -Table 'prefs' -DisplayColumn 'Name'
+    #>
+    param(
+        $Connection = $null,
+        [Parameter(Mandatory=$true)][string]$Table,
+        [Parameter(Mandatory=$true)][string]$DisplayColumn
+    )
+    if ($null -eq $Connection) {
+        if ($null -eq $global:Cn) { throw "No DB connection. Provide -Connection or set `$global:Cn" }
+        $Connection = $global:Cn
+    }
+    $sql = 'SELECT "Id", {1} FROM {0} ORDER BY {1}' -f (Get-SqliteIdent $Table), (Get-SqliteIdent $DisplayColumn)
+    # , で包み DataTable の二重展開(行の列挙)を防ぐ
+    return ,(Invoke-SqliteQuery -Connection $Connection -Sql $sql)
+}
+
+Export-ModuleMember -Function New-SqliteConnection, Invoke-SqliteQuery, Invoke-SqliteNonQuery, Initialize-SqliteStore, Merge-SqliteRow, Get-SqliteLookupRows

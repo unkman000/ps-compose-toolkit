@@ -159,7 +159,31 @@ if (-not (Wait-RpaWindowClosed -Needle $marker -TimeoutSec 5)) { throw 'window d
 
 具体例は `apps/rpa-demo` にある(メモ帳を起動 → ValuePattern で書き込み → 読み返し一致 → 元に戻してクリーンに閉じる)。モジュール単位の検証は `tests/check-uia.ps1` と `tests/check-uia-enum-fail.ps1` で行います。実際の UIA 列挙を含む `check-uia.ps1` はデスクトップセッションが必要なため、CI の gui-spike ジョブで実行します(代替ルートによる検証も子プロセスで実行)。
 
-## 8. このガイドの検証状況
+## 8. SQLite データバックエンド(SqliteDb モジュール)
+
+ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を使えるようにするモジュールです。Platform 共通モジュール `framework/scripts/modules/SqliteDb.psm1` が AccessDb と同じ契約(add-only)で提供します。
+
+### プロバイダ 2 パターン
+
+- **winsqlite3(既定・ゼロ依存)**: `C:\Windows\System32\winsqlite3.dll`(Win10 1803+ / Win11 標準同梱)へ P/Invoke します。追加 DLL 不要ですが、Windows 内部用途の非公開 API であるため OS アップデートでの変更リスクがあり、Win10 1803 未満では使えません
+- **NuGet(System.Data.SQLite.Core)**: ADO.NET 経由で、配布物に `System.Data.SQLite.dll` + `SQLite.Interop.dll`(ビット数一致)の同梱が必要です。取得は `nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages`(リポジトリ直下の `packages/` は gitignore 済み)。CI の headless ジョブで自動復元されます
+
+### エクスポートされる関数(AccessDb 相当)
+
+`New-SqliteConnection`(-Provider winsqlite3|nuget)/ `Invoke-SqliteQuery`(DataTable を返す)/ `Invoke-SqliteNonQuery` / `Initialize-SqliteStore`(DB 生成 + 基本DDL + app.json テーブルの add-only 同期)/ `Merge-SqliteRow`(キー upsert)/ `Get-SqliteLookupRows`
+
+### DDL 型マッピング(app.json field type → SQLite)
+
+text→TEXT / number→REAL / date→TEXT(ISO8601)/ bool→INTEGER(0/1)/ lookup→INTEGER / 自動ID→`INTEGER PRIMARY KEY AUTOINCREMENT`
+
+### 制約と状態
+
+- **状態(2027-01-01)**: モジュール/テスト/CI は実装済み。`store.backend=sqlite` の実行時切替は引擎層(Sync-Workflows/WorkflowRunner/handlers の `Invoke-Access*`・`BeginTransaction`・`True` リテラル耦合)のディスパッチ抽象化を伴うため**後続変更**として分割済み。既定は AccessDb のまま
+- accdb→sqlite のデータ移行ツールは範囲外(別課題)
+- winsqlite3 経路の SQL 文は ASCII 限定(非 ASCII データは bind_text16 経由で正常)。テーブル/列名は app.json 由来の ASCII を想定
+- 検証: `tests/check-sqlite.ps1`(winsqlite3・ヘッドレス必須)/ `tests/check-sqlite-nuget.ps1`(NuGet・パッケージ不在時はスキップ)
+
+## 9. このガイドの検証状況
 
 - **fresh clone からの実行検証を実施済み**(2026-12-25、Phase R1 の完了条件検証)。手順・結果・判明した不一致と修正は `results/r1-guide-verification.json` を参照
 - **CI 整備済み**(2026-12-30): 全 PR でヘッドレス検証+GUI 検証が自動実行されます(`.github/workflows/tests.yml`)。v0.2.0 の検証記録: `results/v0.2.0-release-verification.json`
