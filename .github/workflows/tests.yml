@@ -43,6 +43,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages -NonInteractive -ExcludeVersion
+          if ($LASTEXITCODE -ne 0) { throw "nuget restore failed (exit $LASTEXITCODE)" }
           # リストア後に DLL の実在を検査(不在のままチェックが SKIP して成功扱いになるのを防ぐ)
           $dll = Get-ChildItem -Path packages -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $dll) { throw 'nuget restore produced no System.Data.SQLite.dll' }

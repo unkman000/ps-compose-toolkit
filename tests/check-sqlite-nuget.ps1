@@ -42,6 +42,15 @@ try {
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
     $cn.Connection.Close()
 
+    # --- 3a. 失敗系: SQLite 以外のファイルは winsqlite3 と同じメッセージで拒否(プロバイダ非依存) ---
+    $fake = Join-Path $tmp 'fake.accdb'
+    [System.IO.File]::WriteAllBytes($fake, [System.Text.Encoding]::ASCII.GetBytes('Standard ACE DB'))
+    $threw = $false
+    $msg = ''
+    try { $cnBad0 = New-SqliteConnection -DbPath $fake -Provider nuget } catch { $threw = $true; $msg = $_.Exception.Message }
+    if (!$threw) { throw 'non-SQLite file was accepted (nuget provider)' }
+    if ($msg -notmatch 'not a SQLite database') { throw "rejection message mismatch: $msg" }
+
     # --- 3. 失敗系: 壊れた DB は throw ---
     $bad = Join-Path $tmp 'bad.db'
     [System.IO.File]::WriteAllBytes($bad, [byte[]](0xDE,0xAD,0xBE,0xEF,0,0,0,0))

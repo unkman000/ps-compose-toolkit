@@ -167,7 +167,7 @@ ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を使えるよ�
 ### プロバイダ 2 パターン
 
 - **winsqlite3(既定・ゼロ依存)**: `C:\Windows\System32\winsqlite3.dll`(Win10 1803+ / Win11 標準同梱)へ P/Invoke します。追加 DLL 不要ですが、Windows 内部用途の非公開 API であるため OS アップデートでの変更リスクがあり、Win10 1803 未満では使えません
-- **NuGet パターン(System.Data.SQLite.Core)**: ADO.NET 経由で、`System.Data.SQLite.dll` + `SQLite.Interop.dll`(ビット数一致)の配置が必要です。取得は `nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages`(リポジトリ直下の `packages/` は gitignore 済み)。CI の headless ジョブで自動復元されます。**配置場所**: モジュールはリポジトリ直下の `packages/` 以下を net4 に一致するDLLとして再帰探索し、見つけた DLL と同じディレクトリへ対応ビット数の `SQLite.Interop.dll` を自動配置します。配布物では `packages/System.Data.SQLite.Core/lib/net45/`(System.Data.SQLite.dll)+ `build/net45/x64/`(SQLite.Interop.dll)のレイアウトを同梱するか、コード側で `$script:SqliteNuGetDir` に DLL 格納ディレクトリを指定してください(モジュール読込後に代入)
+- **NuGet パターン(System.Data.SQLite.Core)**: ADO.NET 経由で、`System.Data.SQLite.dll` + `SQLite.Interop.dll`(ビット数一致)の配置が必要です。取得は `nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages`(リポジトリ直下の `packages/` は gitignore 済み)。CI の headless ジョブで自動復元されます。**配置の仕組み**: モジュールは `packages/` 以下を再帰探索して net4 系の `System.Data.SQLite.dll` を見つけ、その DLL と同じディレクトリへ実行ビット数と一致する `SQLite.Interop.dll` を自動コピーします(手作業の配置は不要)。配布物では nuget の復元レイアウト(`packages/System.Data.SQLite.Core/...`)をそのまま同梱するか、モジュール読込後に `$script:SqliteNuGetDir` に `System.Data.SQLite.dll` と `SQLite.Interop.dll` を置いたディレクトリを指定してください
 
 ### エクスポートされる関数(AccessDb 相当)
 

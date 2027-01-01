@@ -31,7 +31,14 @@ public static class WinSqlite
     [DllImport(DLL, EntryPoint = "sqlite3_changes")]
     public static extern int changes(IntPtr db);
 
-    static byte[] Utf8Bytes(string s) { return Encoding.UTF8.GetBytes(s ?? string.Empty); }
+    // C API は NUL 終端を期待するため末尾に 0 を足す(GetBytes だけでは終端しない)
+    static byte[] Utf8Bytes(string s)
+    {
+        byte[] raw = Encoding.UTF8.GetBytes(s ?? string.Empty);
+        byte[] nul = new byte[raw.Length + 1];
+        Array.Copy(raw, nul, raw.Length);
+        return nul;   // 末尾は 0 のまま
+    }
     [DllImport(DLL, EntryPoint = "sqlite3_step")] public static extern int step(IntPtr stmt);
     [DllImport(DLL, EntryPoint = "sqlite3_finalize")] public static extern int finalize(IntPtr stmt);
     [DllImport(DLL, EntryPoint = "sqlite3_bind_null")] public static extern int bind_null(IntPtr stmt, int i);
@@ -165,6 +172,19 @@ function New-SqliteConnection {
     $dir = Split-Path $DbPath -Parent
     if ($dir -and !(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 
+    # 既存ファイルが SQLite 形式かを確認してから開く(accdb 等の誤指定の防止。
+    # プロバイダ分岐より前に置き、winsqlite3/nuget の両方同じメッセージで拒否する)
+    if ((Test-Path -LiteralPath $DbPath) -and ((Get-Item -LiteralPath $DbPath).Length -gt 0)) {
+        $fs = [System.IO.File]::Open($DbPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $head = New-Object byte[] 16
+            [void]$fs.Read($head, 0, 16)
+        } finally { $fs.Close() }
+        if ([System.Text.Encoding]::ASCII.GetString($head) -notmatch '^SQLite format 3') {
+            throw "not a SQLite database (existing file is not 'SQLite format 3'): $DbPath"
+        }
+    }
+
     if ($Provider -eq 'nuget') {
         $dll = Get-SqliteNuGetAssembly
         if (-not ('System.Data.SQLite.SQLiteConnection' -as [type])) { Add-Type -Path $dll }
@@ -178,18 +198,6 @@ function New-SqliteConnection {
     # winsqlite3 経路でのみ C# をコンパイル(Import 時コストを呼出側へ持たせない)
     if (-not ('WinSqlite' -as [type])) {
         Add-Type -TypeDefinition $script:WinSqliteSrc -Language CSharp -ReferencedAssemblies 'System.Data','System.Xml'
-    }
-    # 既存ファイルが SQLite 形式かを確認してから開く(accdb 等の誤指定の防止。
-    # 接続-open 後に読すとファイル共有競合するため、開く前に検査する)
-    if ((Test-Path -LiteralPath $DbPath) -and ((Get-Item -LiteralPath $DbPath).Length -gt 0)) {
-        $fs = [System.IO.File]::Open($DbPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-        try {
-            $head = New-Object byte[] 16
-            [void]$fs.Read($head, 0, 16)
-        } finally { $fs.Close() }
-        if ([System.Text.Encoding]::ASCII.GetString($head) -notmatch '^SQLite format 3') {
-            throw "not a SQLite database (existing file is not 'SQLite format 3'): $DbPath"
-        }
     }
     $db = [IntPtr]::Zero
     $rc = [WinSqlite]::open16($DbPath, [ref]$db)
@@ -409,8 +417,10 @@ function Merge-SqliteRow {
     $found = Invoke-SqliteQuery -Connection $Connection -Sql ('SELECT "Id" FROM ' + (Get-SqliteIdent $Table) + ' WHERE ' + (Get-SqliteIdent $KeyField) + ' = ?') -Parameters @($key)
     if ($found.Rows.Count -gt 0) {
         $id = [long]$found.Rows[0]['Id']
-        $set = ($names | ForEach-Object { '{0} = ?' -f (Get-SqliteIdent $_) }) -join ', '
-        $vals = @($names | ForEach-Object { $Row[$_] }) + @($id)
+        # 既存行の更新対象から Id(自動採番 PK)を除外する。Row に Id が含まれても SET しない
+        $updNames = @($names | Where-Object { $_ -ne 'Id' })
+        $set = ($updNames | ForEach-Object { '{0} = ?' -f (Get-SqliteIdent $_) }) -join ', '
+        $vals = @($updNames | ForEach-Object { $Row[$_] }) + @($id)
         [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
         return $id
     }
