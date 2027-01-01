@@ -143,6 +143,11 @@ try {
     # 名前付きプレースホルダー :v(winsqlite3 はネイティブに受理する)
     $named = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS x' -Parameters @(42)
     if ([long]$named.Rows[0]['x'] -ne 42) { throw "named param failed: $($named.Rows[0]['x'])" }
+    # 辞書形式の名前付きはキー-値対応を保持(順序に依らず :a/:b が正しい値で保存される)
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE np (a TEXT, b TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO np (a,b) VALUES (:a,:b)' -Parameters ([ordered]@{ b = 'B'; a = 'A' }))
+    $np = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT "a","b" FROM np'
+    if ([string]$np.Rows[0]['a'] -ne 'A' -or [string]$np.Rows[0]['b'] -ne 'B') { throw "named dict binding wrong: a=$($np.Rows[0]['a']) b=$($np.Rows[0]['b'])" }
     # 明示的 NULL パラメータ @($null) は 1 パラメータとして NULL バインドされる(単一 $null に潰れない)
     $nullP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ? AS v' -Parameters @($null)
     if (-not ($nullP.Rows[0]['v'] -is [DBNull])) { throw "null param failed: $($nullP.Rows[0]['v'])" }

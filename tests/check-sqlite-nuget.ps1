@@ -53,6 +53,14 @@ try {
     if ([long]$numN.Rows[0]['x'] -ne 42) { throw "numbered parameter failed (nuget): $($numN.Rows[0]['x'])" }
     $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
+    # 名前付きプレースホルダー :v(スキャナが 1 個として数え、辞書形式の参数名でバインドされること)
+    $namedN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS x' -Parameters @{ v = 42 }
+    if ([long]$namedN.Rows[0]['x'] -ne 42) { throw "named param failed (nuget): $($namedN.Rows[0]['x'])" }
+    # 辞書形式の名前付きはキー-値対応を保持(順序に依らない。winsqlite3 経路と同じ結果)
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE np (a TEXT, b TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO np (a,b) VALUES (:a,:b)' -Parameters ([ordered]@{ b = 'B'; a = 'A' }))
+    $npN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT "a","b" FROM np'
+    if ([string]$npN.Rows[0]['a'] -ne 'A' -or [string]$npN.Rows[0]['b'] -ne 'B') { throw "named dict binding wrong (nuget): a=$($npN.Rows[0]['a']) b=$($npN.Rows[0]['b'])" }
     $cn.Connection.Close()
 
     # --- 3a. 失敗系: SQLite 以外のファイルは winsqlite3 と同じメッセージで拒否(プロバイダ非依存) ---
@@ -83,9 +91,6 @@ try {
         $cnBad.Connection.Close()
     } catch { $threw = $true }
     if (!$threw) { throw 'corrupt db did not throw' }
-    # 名前付きプレースホルダー :v(スキャナが 1 個として数え、辞書形式の参数名でバインドされること)
-    $namedN = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT :v AS x' -Parameters @{ v = 42 }
-    if ([long]$namedN.Rows[0]['x'] -ne 42) { throw "named param failed (nuget): $($namedN.Rows[0]['x'])" }
 
     # --- 4. Set-SqliteNuGetDir 経路: packages 以外のカスタムディレクトリから接続+クエリ ---
     # 新プロセスで実行する(同プロセスだと packages 経路で型が読み込み済みになり Add-Type が

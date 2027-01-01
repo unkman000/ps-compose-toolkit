@@ -32,6 +32,8 @@ public static class WinSqlite
     public static extern int changes(IntPtr db);
     [DllImport(DLL, EntryPoint = "sqlite3_bind_parameter_count")]
     static extern int bind_parameter_count(IntPtr stmt);
+    [DllImport(DLL, EntryPoint = "sqlite3_bind_parameter_index")]
+    static extern int bind_parameter_index(IntPtr stmt, string name);
 
     // プレースホルダ数とバインド値数の不一致を拒否(不足時は未束縛 ? が NULL 化して黙るため)
     public static void CheckParamCount(IntPtr stmt, int supplied)
@@ -180,6 +182,93 @@ public static class WinSqlite
             return changes(db);   // 実際の影響行数
         }
         finally { finalize(stmt); }
+    }
+
+    // 名前付きバインド: 辞書キーを :key/@key/$key のいずれかとして SQL 内を探索し該当位置にバインドする
+    // (winsqlite3 の位置バインドは辞書キーを捨てるため、nuget の名前バインドと保存値が食い違う)
+    static int LocateNamedParam(IntPtr stmt, string name)
+    {
+        foreach (char prefix in new char[] { ':', '@', '$' })
+        {
+            int idx = bind_parameter_index(stmt, prefix + name);
+            if (idx != 0) return idx;
+        }
+        return 0;
+    }
+
+    public static int NonQueryNamed(IntPtr db, string sql, string[] names, object[] values)
+    {
+        IntPtr stmt;
+        byte[] sqlBytes = Utf8Bytes(sql);
+        IntPtr tail;
+        int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
+        if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped (inspect the full SQL string)"); }
+        try
+        {
+            CheckParamCount(stmt, names.Length);
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = LocateNamedParam(stmt, names[i]);
+                if (idx == 0) throw new Exception("named parameter not found in SQL: " + names[i]);
+                Bind(stmt, idx, values[i]);
+            }
+            rc = step(stmt);
+            while (rc == SQLITE_ROW) { rc = step(stmt); }
+            if (rc != SQLITE_DONE) throw new Exception("SQLite step failed (" + rc + "): " + ErrText(db));
+            return changes(db);
+        }
+        finally { finalize(stmt); }
+    }
+
+    public static DataTable QueryNamed(IntPtr db, string sql, string[] names, object[] values)
+    {
+        IntPtr stmt;
+        byte[] sqlBytes = Utf8Bytes(sql);
+        IntPtr tail;
+        int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
+        if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped (inspect the full SQL string)"); }
+        var dt = new DataTable();
+        try
+        {
+            int n = column_count(stmt);
+            for (int i = 0; i < n; i++)
+            {
+                string baseName = ColName(stmt, i);
+                string nm = baseName;
+                int k = 0;
+                while (dt.Columns.Contains(nm)) { k++; nm = baseName + "_" + k; }
+                dt.Columns.Add(nm, typeof(object));
+            }
+            CheckParamCount(stmt, names.Length);
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = LocateNamedParam(stmt, names[i]);
+                if (idx == 0) throw new Exception("named parameter not found in SQL: " + names[i]);
+                Bind(stmt, idx, values[i]);
+            }
+            while ((rc = step(stmt)) == SQLITE_ROW)
+            {
+                var row = dt.NewRow();
+                for (int i = 0; i < n; i++)
+                {
+                    switch (column_type(stmt, i))
+                    {
+                        case 1: row[i] = column_int64(stmt, i); break;                                    // INTEGER
+                        case 2: row[i] = column_double(stmt, i); break;                                   // FLOAT
+                        case 3: row[i] = Utf8(column_text(stmt, i), column_bytes(stmt, i)); break;        // TEXT
+                        case 4: { int blen = column_bytes(stmt, i); byte[] bb = new byte[blen]; if (blen > 0) Marshal.Copy(column_blob(stmt, i), bb, 0, blen); row[i] = bb; break; }        // BLOB はバイト列のまま返す(column_text 変換は元列を壊す)
+                        case 5: row[i] = DBNull.Value; break;                                             // NULL
+                        default: row[i] = DBNull.Value; break;
+                    }
+                }
+                dt.Rows.Add(row);
+            }
+            if (rc != SQLITE_DONE) throw new Exception("SQLite step failed (" + rc + "): " + ErrText(db));
+        }
+        finally { finalize(stmt); }
+        return dt;
     }
 
     public static DataTable Query(IntPtr db, string sql, object[] parameters)
@@ -453,6 +542,13 @@ function Invoke-SqliteQuery {
         return ,$dt
     }
     # , で包んで PS パイプラインの DataTable 展開(行の列挙)を防ぐ
+    if ($Parameters -is [System.Collections.IDictionary]) {
+        # 辞書形式は名前付きバインド(キーを :key/@key/$key として探索)。nuget 経路と同じキー-値対応を維持する
+        $names = New-Object 'System.Collections.Generic.List[string]'
+        $vals = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($k in $Parameters.Keys) { $names.Add([string]$k); $vals.Add($Parameters[$k]) }
+        return ,([WinSqlite]::QueryNamed($Connection.Db, $Sql, $names.ToArray(), $vals.ToArray()))
+    }
     return ,([WinSqlite]::Query($Connection.Db, $Sql, $params))
 }
 
@@ -474,6 +570,13 @@ function Invoke-SqliteNonQuery {
         return $cmd.ExecuteNonQuery()
     }
     $params = ConvertTo-SqliteParamArray $Parameters
+    if ($Parameters -is [System.Collections.IDictionary]) {
+        # 辞書形式は名前付きバインド(キーを :key/@key/$key として探索)。nuget 経路と同じキー-値対応を維持する
+        $names = New-Object 'System.Collections.Generic.List[string]'
+        $vals = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($k in $Parameters.Keys) { $names.Add([string]$k); $vals.Add($Parameters[$k]) }
+        return [WinSqlite]::NonQueryNamed($Connection.Db, $Sql, $names.ToArray(), $vals.ToArray())
+    }
     return [WinSqlite]::NonQuery($Connection.Db, $Sql, $params)
 }
 
