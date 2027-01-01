@@ -100,7 +100,7 @@ pack.cmd
 
 ## 7. UiA ヘルパー(UiaRpa モジュール / 外部アプリ自動操作 / RPA)
 
-UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出した **実装済み(PR #68)** です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
+UI Automation(UIA)で外部アプリ(メモ帳等)を自動操作するためのヘルパーです。Platform 共通モジュール `framework/scripts/modules/UiaRpa.psm1` が提供します。`apps/rpa-demo` の spike(PR #53)から抽出したモジュールで、**実装済み(PR #68)** です。オーナー承認の最小スコープは、ウィンドウ探索・編集領域の特定・期限付きクローズ確認の 3 関数と安全設計のみで、値の読み書きやワークフロー実行は呼び出し側の責務です。`main.ps1` が自動読込するため、Action 側での Add-Type / Import-Module は不要です。
 
 ### エクスポートされる関数
 
