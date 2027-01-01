@@ -146,6 +146,9 @@ try {
     # 名前付きプレースホルダー :v(winsqlite3 はネイティブに受理する)
     $named = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :v AS x' -Parameters @(42)
     if ([long]$named.Rows[0]['x'] -ne 42) { throw "named param failed: $($named.Rows[0]['x'])" }
+    # 非 ASCII 名前付きプレースホルダー(winsqlite3 経路の UTF-8 bind_parameter_index 探索)
+    $jpNamed = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT :名前 AS v' -Parameters @{ '名前' = 42 }
+    if ([long]$jpNamed.Rows[0]['v'] -ne 42) { throw "non-ASCII named param failed (winsqlite3): $($jpNamed.Rows[0]['v'])" }
     # 辞書形式の名前付きはキー-値対応を保持(順序に依らず :a/:b が正しい値で保存される)
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE np (a TEXT, b TEXT)')
     [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO np (a,b) VALUES (:a,:b)' -Parameters ([ordered]@{ b = 'B'; a = 'A' }))
