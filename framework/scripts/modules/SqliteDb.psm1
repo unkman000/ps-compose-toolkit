@@ -413,7 +413,8 @@ function ConvertTo-SqliteParamArray($Parameters) {
     } else {
         $list.Add($Parameters)
     }
-    return $list.ToArray()
+    # , で包んで PS の戻り値展開を防ぐ(@($null) の 1 要素配列が単一 $null に潰れるため)
+    return ,$list.ToArray()
 }
 
 function Invoke-SqliteQuery {
@@ -424,9 +425,9 @@ function Invoke-SqliteQuery {
     )
     $params = ConvertTo-SqliteParamArray $Parameters
     if ($Connection.Provider -eq 'nuget') {
-        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準)
+        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準。@() はネストするため直接 .Count)
         $supplied = 0
-        if ($null -ne $Parameters) { $supplied = @(ConvertTo-SqliteParamArray $Parameters).Count }
+        if ($null -ne $Parameters) { $supplied = (ConvertTo-SqliteParamArray $Parameters).Count }
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
@@ -448,9 +449,9 @@ function Invoke-SqliteNonQuery {
         $Parameters = $null
     )
     if ($Connection.Provider -eq 'nuget') {
-        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準)
+        # byte[] 等を展開せず 1 要素として数える(正規化ヘルパと同一基準。@() はネストするため直接 .Count)
         $supplied = 0
-        if ($null -ne $Parameters) { $supplied = @(ConvertTo-SqliteParamArray $Parameters).Count }
+        if ($null -ne $Parameters) { $supplied = (ConvertTo-SqliteParamArray $Parameters).Count }
         $needed = Count-SqlitePlaceholders $Sql
         if ($supplied -ne $needed) { throw "parameter count mismatch: SQL has $needed placeholder(s), got $supplied value(s)" }
         $cmd = $Connection.Connection.CreateCommand()
@@ -465,8 +466,9 @@ function Invoke-SqliteNonQuery {
 function Add-SqliteParameters {
     param($Command, $Parameters)
     if ($null -eq $Parameters) { return }
-    # byte[] 等を展開しないよう正規化ヘルパ経由(object[] を 1 要素として保持)
-    $values = @(ConvertTo-SqliteParamArray $Parameters)
+    # byte[] 等を展開しないよう正規化ヘルパ経由(object[] を 1 要素として保持)。
+    # @() で包まない: ヘルパは comma ラップで配列を返すため @() だとネストする
+    $values = ConvertTo-SqliteParamArray $Parameters
     # SQLiteParameterCollection に AddWithValue が無いため明示的 SQLiteParameter で追加
     foreach ($v in $values) {
         $p = New-Object System.Data.SQLite.SQLiteParameter

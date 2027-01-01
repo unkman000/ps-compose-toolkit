@@ -77,7 +77,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-sqlite.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\check-workflow.ps1
 ```
 
-UI 非依存の 8 種(check-contracts 含む)は CLI で一括実行できます。CI と同じテストを実行します(判定は終了コード+成功メッセージ、1 件の失敗後も残りは実行続行):
+UI 非依存の 8 種(check-contracts 含む)は CLI で一括実行できます。CI の headless ステップと同じ 8 種を実行します(判定は終了コード+成功メッセージ、1 件の失敗後も残りは実行続行)。CI はこれに加えて `System.Data.SQLite.Core` 復元後に `check-sqlite-nuget.ps1` を別ステップで実行し、失敗時は CI を落とします(ローカルの run-headless には NuGet 検証は含まれません):
 
 ```bat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\run-headless.ps1
@@ -167,7 +167,7 @@ ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を使えるよ�
 ### プロバイダ 2 パターン
 
 - **winsqlite3(既定・ゼロ依存)**: `C:\Windows\System32\winsqlite3.dll`(Win10 1803+ / Win11 標準同梱)へ P/Invoke します。追加 DLL 不要ですが、Windows 内部用途の非公開 API であるため OS アップデートでの変更リスクがあり、Win10 1803 未満では使えません
-- **NuGet パターン(System.Data.SQLite.Core)**: ADO.NET 経由で、`System.Data.SQLite.dll` + `SQLite.Interop.dll`(ビット数一致)の配置が必要です。取得は `nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages`(リポジトリ直下の `packages/` は gitignore 済み)。CI の headless ジョブで自動復元されます。**配置の仕組み**: モジュールは `packages/` 以下を再帰探索して net4 系の `System.Data.SQLite.dll` を見つけ、packages 全体から実行ビット数と一致する `SQLite.Interop.dll`(build/<tfm>/<arch>/ 配下)を探し、その DLL ディレクトリの `<arch>/` サブディレクトリへ自動コピーします(手作業の配置は不要)。配布物では nuget の復元レイアウト(`packages/System.Data.SQLite.Core/...`)をそのまま同梱するか、モジュール読込後に `Set-SqliteNuGetDir -Path <dir>`(`System.Data.SQLite.dll` と `SQLite.Interop.dll` を置いたディレクトリ)を指定してください。呼び出し側からの `$script:SqliteNuGetDir` 代入ではモジュール変数が更新されないため、公開関数 `Set-SqliteNuGetDir` を使うこと。`Set-SqliteNuGetDir` は `<dir>\<arch>\SQLite.Interop.dll`(System.Data.SQLite のネイティブ事前読み込み経路)に Interop が無い場合、`<dir>` 内から対応ビット数のものを自動コピーします。**注意**: 自動コピーは配置ディレクトリへの書き込みが必要ため、読み取り専用の配布先では動作しません。書き込み可能なディレクトリを使うか、`<dir>\<arch>\SQLite.Interop.dll` を事前配置したディレクトリを `Set-SqliteNuGetDir` で指定してください(事前配置済みならコピーは発生しません)
+- **NuGet パターン(System.Data.SQLite.Core)**: ADO.NET 経由で、`System.Data.SQLite.dll` + `SQLite.Interop.dll`(ビット数一致)の配置が必要です。取得は `nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages`(リポジトリ直下の `packages/` は gitignore 済み)。CI の headless ジョブで自動復元されます。**配置の仕組み**: モジュールは `packages/` 以下を再帰探索して net4 系の `System.Data.SQLite.dll` を見つけ、packages 全体から実行ビット数と一致する `SQLite.Interop.dll`(build/<tfm>/<arch>/ 配下)を探し、その DLL ディレクトリの `<arch>/` サブディレクトリへ自動コピーします(手作業の配置は不要)。配布物では nuget の復元レイアウト(`packages/System.Data.SQLite.Core/...` **と依存先の `packages/Stub.System.Data.SQLite.Core.NetFramework/...` の両方**を同梱 — 管理 DLL と Interop DLL は Stub 側が提供します)をそのまま同梱するか、モジュール読込後に `Set-SqliteNuGetDir -Path <dir>`(`System.Data.SQLite.dll` と `SQLite.Interop.dll` を置いたディレクトリ)を指定してください。呼び出し側からの `$script:SqliteNuGetDir` 代入ではモジュール変数が更新されないため、公開関数 `Set-SqliteNuGetDir` を使うこと。`Set-SqliteNuGetDir` は `<dir>\<arch>\SQLite.Interop.dll`(System.Data.SQLite のネイティブ事前読み込み経路)に Interop が無い場合、`<dir>` 内から対応ビット数のものを自動コピーします。**注意**: 自動コピーは配置ディレクトリへの書き込みが必要ため、読み取り専用の配布先では動作しません。書き込み可能なディレクトリを使うか、`<dir>\<arch>\SQLite.Interop.dll` を事前配置したディレクトリを `Set-SqliteNuGetDir` で指定してください(事前配置済みならコピーは発生しません)
 
 ### エクスポートされる関数(AccessDb 相当)
 
