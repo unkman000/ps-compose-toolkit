@@ -22,7 +22,8 @@ New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 $db = Join-Path $tmp 'app.db'
 try {
     $field = [PSCustomObject]@{ name = 'Name'; type = 'text' }
-    $tables = [PSCustomObject]@{ prefs = [PSCustomObject]@{ fields = @($field) } }
+    $fieldNote = [PSCustomObject]@{ name = 'Note'; type = 'text' }
+    $tables = [PSCustomObject]@{ prefs = [PSCustomObject]@{ fields = @($field, $fieldNote) } }
     $appJson = [PSCustomObject]@{ tables = $tables }
 
     # --- 1. nuget プロバイダで store 生成 + 接続 ---
@@ -35,9 +36,12 @@ try {
     [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name") VALUES (?)' -Parameters @('東京都'))
     $lk = Get-SqliteLookupRows -Connection $cn -Table 'prefs' -DisplayColumn 'Name'
     if ($lk.Rows.Count -ne 1 -or [string]$lk.Rows[0]['Name'] -ne '東京都') { throw 'japanese roundtrip failed' }
-    $id1 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪' }
-    $id2 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪' }
+    $id1 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪'; Note = 'v1' }
+    $id2 = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪'; Note = 'v2' }
     if ($id1 -ne $id2) { throw "upsert ids differ: $id1 / $id2" }
+    # UPDATE が実際に走ったことを別値の再取得で検証(0 行更新でも Id 一致するだけだと検出できないため)
+    $osaka = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT "Note" FROM prefs WHERE "Name" = ?' -Parameters @('大阪')
+    if ([string]$osaka.Rows[0]['Note'] -ne 'v2') { throw "nuget upsert did not update: Note=$($osaka.Rows[0]['Note'])" }
     $cnt = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT COUNT(*) AS c FROM prefs'
     if ([long]$cnt.Rows[0]['c'] -ne 2) { throw "count: $($cnt.Rows[0]['c'])" }
     $cn.Connection.Close()

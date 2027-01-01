@@ -27,7 +27,7 @@ public static class WinSqlite
     static extern int exec(IntPtr db, byte[] sql, IntPtr cb, IntPtr arg, out IntPtr err);
     // SQL は UTF-8 バイト列で渡す(ANSI マーシャルは CP932 環境で非 ASCII を壊すため)
     [DllImport(DLL, EntryPoint = "sqlite3_prepare_v2")]
-    static extern int prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
+    static extern int prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, out IntPtr tail);
     [DllImport(DLL, EntryPoint = "sqlite3_changes")]
     public static extern int changes(IntPtr db);
 
@@ -102,11 +102,26 @@ public static class WinSqlite
         bind_text16(stmt, i, ts, ts.Length * 2, new IntPtr(-1));
     }
 
+    // tail 以降の残 SQL が空白のみか否か(複数文は実行せず拒否する)
+    static bool HasTrailingSql(IntPtr tail)
+    {
+        if (tail == IntPtr.Zero) return false;
+        int len = 0;
+        while (Marshal.ReadByte(tail, len) != 0 && len < 4096) len++;
+        byte[] buf = new byte[len];
+        Marshal.Copy(tail, buf, 0, len);
+        return Encoding.UTF8.GetString(buf).Trim().Length > 0;
+    }
+
     public static int NonQuery(IntPtr db, string sql, object[] parameters)
     {
         IntPtr stmt;
-        int rc = prepare_v2(db, Utf8Bytes(sql), -1, out stmt, IntPtr.Zero);
+        byte[] sqlBytes = Utf8Bytes(sql);
+        IntPtr tail;
+        int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
         if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        // 後続文が未実行のまま成功扱いになるのを防ぐ( sqlBytes は here で root され tail が有効)
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped: " + sql); }
         try
         {
             if (parameters != null)
@@ -121,16 +136,21 @@ public static class WinSqlite
     public static DataTable Query(IntPtr db, string sql, object[] parameters)
     {
         IntPtr stmt;
-        int rc = prepare_v2(db, Utf8Bytes(sql), -1, out stmt, IntPtr.Zero);
+        byte[] sqlBytes = Utf8Bytes(sql);
+        IntPtr tail;
+        int rc = prepare_v2(db, sqlBytes, -1, out stmt, out tail);
         if (rc != 0) throw new Exception("SQLite prepare failed (" + rc + "): " + ErrText(db) + " SQL: " + sql);
+        if (HasTrailingSql(tail)) { finalize(stmt); throw new Exception("multiple statements in one SQL are not supported; trailing SQL would be skipped: " + sql); }
         var dt = new DataTable();
         try
         {
             int n = column_count(stmt);
             for (int i = 0; i < n; i++)
             {
-                string nm = ColName(stmt, i);
-                if (dt.Columns.Contains(nm)) nm = nm + "_" + i;
+                string baseName = ColName(stmt, i);
+                string nm = baseName;
+                int k = 0;
+                while (dt.Columns.Contains(nm)) { k++; nm = baseName + "_" + k; }
                 dt.Columns.Add(nm, typeof(object));
             }
             if (parameters != null)
@@ -213,6 +233,20 @@ function New-SqliteConnection {
     return [PSCustomObject]@{ Provider = 'winsqlite3'; Db = $db }
 }
 
+function Set-SqliteNuGetDir {
+    <#
+    .SYNOPSIS
+        NuGet DLL 格納ディレクトリをモジュールスコープで設定する(呼び出し側からの $script: 代入では効かないため公開)
+    .EXAMPLE
+        Set-SqliteNuGetDir -Path 'C:\app\vendor\sqlite'
+    #>
+    param([Parameter(Mandatory=$true)][string]$Path)
+    if (!(Test-Path -LiteralPath (Join-Path $Path 'System.Data.SQLite.dll'))) {
+        throw "System.Data.SQLite.dll not found in: $Path"
+    }
+    $script:SqliteNuGetDir = $Path
+}
+
 function Get-SqliteNuGetAssembly {
     # System.Data.SQLite.dll の探索順: $script:SqliteNuGetDir → リポジトリ packages/ → PATH 経由の登録先
     if ($script:SqliteNuGetDir -and (Test-Path -LiteralPath (Join-Path $script:SqliteNuGetDir 'System.Data.SQLite.dll'))) {
@@ -225,12 +259,15 @@ function Get-SqliteNuGetAssembly {
         $found = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match 'net4' } | Select-Object -First 1
         if ($found) {
-            # ネイティブ Interop を DLL と同じ場所に置く(ビット数一致は呼び出し側の責務)
-            $bitFilter = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
-            $interop = Get-ChildItem -LiteralPath $found.Directory.FullName -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -match $bitFilter } | Select-Object -First 1
-            if ($interop -and $interop.FullName -ne (Join-Path $found.Directory.FullName 'SQLite.Interop.dll')) {
-                Copy-Item -LiteralPath $interop.FullName -Destination $found.Directory.FullName -Force
+            # Interop は build/<tfm>/<arch>/ にあり lib/ 配下には無い。packages 全体を探索し、
+            # 管理 DLL ディレクトリのアーキ subdir へコピーする(System.Data.SQLite のネイティブ事前読み込み経路)
+            $arch = if ([Environment]::Is64BitProcess) { 'x64' } else { 'x86' }
+            $interop = Get-ChildItem -LiteralPath $candidate -Recurse -Filter 'SQLite.Interop.dll' -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match ('\\' + $arch + '\\') } | Select-Object -First 1
+            if ($interop) {
+                $targetDir = Join-Path $found.Directory.FullName $arch
+                if (!(Test-Path -LiteralPath $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+                Copy-Item -LiteralPath $interop.FullName -Destination (Join-Path $targetDir 'SQLite.Interop.dll') -Force
             }
             return $found.FullName
         }
@@ -376,7 +413,7 @@ function Initialize-SqliteStore {
 
         foreach ($name in $defs.Keys) {
             if (!$existing.ContainsKey($name)) {
-                $hasOwnPk = ($defs[$name] | Where-Object { $_ -match 'AUTOINCREMENT|PRIMARY KEY' })
+                $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch 'AUTOINCREMENT|PRIMARY KEY' })   # 大小区別: 'AutoincrementValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
                 $cols += $defs[$name]
@@ -462,4 +499,4 @@ function Get-SqliteLookupRows {
     return ,(Invoke-SqliteQuery -Connection $Connection -Sql $sql)
 }
 
-Export-ModuleMember -Function New-SqliteConnection, Invoke-SqliteQuery, Invoke-SqliteNonQuery, Initialize-SqliteStore, Merge-SqliteRow, Get-SqliteLookupRows
+Export-ModuleMember -Function New-SqliteConnection, Invoke-SqliteQuery, Invoke-SqliteNonQuery, Initialize-SqliteStore, Merge-SqliteRow, Get-SqliteLookupRows, Set-SqliteNuGetDir
