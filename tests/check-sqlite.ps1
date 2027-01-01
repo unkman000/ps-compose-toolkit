@@ -129,6 +129,17 @@ try {
         $expected = [System.IO.Path]::GetFullPath((Join-Path $tmp 'rel-check.db'))
         if ($resolved -ne $expected) { throw "relative path resolved to wrong base: $resolved (expected $expected)" }
     } finally { Pop-Location }
+    # SQLite は Unicode の大文字小文字を区別する(Å と å は別列。キャッシュが同一視しないこと)
+    $dbU = Join-Path $tmp 'uni.db'
+    Initialize-SqliteStore -DbPath $dbU -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ t1 = [PSCustomObject]@{ fields = @([PSCustomObject]@{ name = 'Å'; type = 'text' }) } } }) | Out-Null
+    Initialize-SqliteStore -DbPath $dbU -AppJson ([PSCustomObject]@{ tables = [PSCustomObject]@{ t1 = [PSCustomObject]@{ fields = @(
+        [PSCustomObject]@{ name = 'Å'; type = 'text' }
+        [PSCustomObject]@{ name = 'å'; type = 'text' }
+    ) } } }) | Out-Null
+    $cnU = New-SqliteConnection -DbPath $dbU
+    $colsU = @(Invoke-SqliteQuery -Connection $cnU -Sql 'PRAGMA table_info(t1)').Rows | ForEach-Object { [string]$_['name'] }
+    if ($colsU -notcontains 'å') { throw "unicode-case column missing: $($colsU -join ',')" }
+    [void][WinSqlite]::close_v2($cnU.Db)
     # 番号付きパラメータ ?1 の再利用(1 個として数え、値 1 個で成功する)
     $numP = Invoke-SqliteQuery -Connection $cn2 -Sql 'SELECT ?1 AS x, ?1 AS y' -Parameters @(42)
     if ([long]$numP.Rows[0]['x'] -ne 42 -or [long]$numP.Rows[0]['y'] -ne 42) { throw "numbered parameter failed: $($numP.Rows[0]['x'])/$($numP.Rows[0]['y'])" }

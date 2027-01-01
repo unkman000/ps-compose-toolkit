@@ -538,22 +538,23 @@ function Initialize-SqliteStore {
             }
         }
 
-        # 既存テーブル/列
-        $existing = @{}
+        # 既存テーブル/列。SQLite は Å と å を別の識別子と扱うため、キャッシュは
+        # Ordinal(Unicode 大小区別)の HashSet を使う(PS の @{} は Unicode を同一視する)
+        $existing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
         $tblDt = Invoke-SqliteQuery -Connection $conn -Sql "SELECT name FROM sqlite_master WHERE type='table'"
-        foreach ($r in $tblDt.Rows) { $existing[[string]$r['name']] = $true }
+        foreach ($r in $tblDt.Rows) { [void]$existing.Add([string]$r['name']) }
         $colCache = @{}
         foreach ($name in $defs.Keys) {
-            if ($existing.ContainsKey($name)) {
-                $have = @{}
+            if ($existing.Contains($name)) {
+                $have = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
                 $infoDt = Invoke-SqliteQuery -Connection $conn -Sql ('PRAGMA table_info(' + (Get-SqliteIdent $name) + ')')
-                foreach ($r in $infoDt.Rows) { $have[[string]$r['name']] = $true }
+                foreach ($r in $infoDt.Rows) { [void]$have.Add([string]$r['name']) }
                 $colCache[$name] = $have
             }
         }
 
         foreach ($name in $defs.Keys) {
-            if (!$existing.ContainsKey($name)) {
+            if (!$existing.Contains($name)) {
                 $hasOwnPk = ($defs[$name] | Where-Object { $_ -cmatch '\bAUTOINCREMENT\b|PRIMARY\s+KEY\b' })   # 大小区別+単語境界: 'AUTOINCREMENTValue' 等の列名を PK と誤認しない
                 $cols = @()
                 if (!$hasOwnPk) { $cols += '"Id" INTEGER PRIMARY KEY AUTOINCREMENT' }
@@ -566,7 +567,7 @@ function Initialize-SqliteStore {
                     $colName = $null
                     if ($col -match '^\s*"((?:[^"]|"")*)"') { $colName = $Matches[1] -replace '""', '"' }
                     elseif ($col -match '^\s*([^\s\[]+)') { $colName = $Matches[1] }
-                    if ($colName -and !$colCache[$name].ContainsKey($colName)) {
+                    if ($colName -and !$colCache[$name].Contains($colName)) {
                         [void](Invoke-SqliteNonQuery -Connection $conn -Sql ('ALTER TABLE ' + (Get-SqliteIdent $name) + ' ADD COLUMN ' + $col))
                     }
                 }
