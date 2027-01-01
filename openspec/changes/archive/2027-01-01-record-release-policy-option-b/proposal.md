@@ -8,7 +8,7 @@ PR #67(Codex/CodeRabbit レビュー)で、development-roadmap.md へのリリ�
 
 ## What Changes
 
-- `docs/development-roadmap.md` の「リリース/配布方針(オプションB)」記述(决定: MyApp 実名化・リリース整備は当面行わず、タグのみ維持。ZIP 本格化とリネームは実業務部署先決定時)を本提案で遡及記録する
+- `docs/development-roadmap.md` の「リリース/配布方針(オプションB)」記述(決定: MyApp 実名化・リリース整備は当面行わず、タグのみ維持。ZIP 本格化とリネームは実業務部署先決定時に**実施の可否を判断**する)を本提案で遡及記録する
 - `CHANGELOG.md` の `[Unreleased]` に該当地向きの決定エントリを追加する
 
 ## Capabilities
