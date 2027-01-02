@@ -181,7 +181,7 @@ text→TEXT / number→REAL / date→TEXT(ISO8601)/ bool→INTEGER(0/1)/ lookup�
 
 ### 制約と状態
 
-- **状態(2027-01-01)**: モジュール/テスト/CI は実装済み。`store.backend=sqlite` の実行時切替は引擎層(Sync-Workflows/WorkflowRunner/handlers の `Invoke-Access*`・`BeginTransaction`・`True` リテラル耦合)のディスパッチ抽象化を伴うため**後続変更**として分割済み。既定は AccessDb のまま
+- **状態(2027-01-01)**: モジュール/テスト/CI は実装済み。`store.backend=sqlite` の実行時切替はエンジン層(Sync-Workflows/WorkflowRunner/handlers の `Invoke-Access*`・`BeginTransaction`・`True` リテラル結合)のディスパッチ抽象化を伴うため**後続変更**として分割済み。既定は AccessDb のまま
 - accdb→sqlite のデータ移行ツールは範囲外(別課題)
 - SQL 文は UTF-8(NUL 終端バイト列)で `sqlite3_prepare_v2` に渡すため、本文に非 ASCII を含められる。テーブル名/列名は app.json 由来の値を使う前提
 - 検証: `tests/check-sqlite.ps1`(winsqlite3・ヘッドレス必須)/ `tests/check-sqlite-nuget.ps1`(NuGet・パッケージ不在時はスキップ)

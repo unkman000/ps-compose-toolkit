@@ -94,7 +94,7 @@ ps-compose-toolkit Platform 共通部品群の開発計画。**日付・バー�
 最初の到達目標を達成した時点で、次の段階を改めて判断する:
 
 - 部品拡充(未実装・部品候補: 帳票テンプレート差し込み、メール送信、DatePicker の標準代替検証結果等はこの時点の材料)
-- **SQLite データバックエンド(owner 指定 2026-12-30 → モジュール実装済み 2027-01-01)**: `SqliteDb.psm1`(winsqlite3=ゼロ依存 P/Invoke / NuGet=System.Data.SQLite.Core の 2 パターン、AccessDb と同じ add-only 契約)。検証: `tests/check-sqlite.ps1` + `check-sqlite-nuget.ps1`。**実行時切替(store.backend)は引擎ディスパッチの別変更として後続**( Sync-Workflows/WorkflowRunner/handlers の OleDb 耦合)。accdb→sqlite データ移行も別課題
+- **SQLite データバックエンド(owner 指定 2026-12-30 → モジュール実装済み 2027-01-01)**: `SqliteDb.psm1`(winsqlite3=ゼロ依存 P/Invoke / NuGet=System.Data.SQLite.Core の 2 パターン、AccessDb と同じ add-only 契約)。検証: `tests/check-sqlite.ps1` + `check-sqlite-nuget.ps1`。**実行時切替(store.backend)はエンジンディスパッチの別変更として後続**( Sync-Workflows/WorkflowRunner/handlers の OleDb 結合)。accdb→sqlite データ移行も別課題
 - 高度化(部分実装の強化: Logger メッセージ ID 一元管理、FileIo 文字コード判別、検索画面——実業務 Application 側の必要性が実確認されてから)
 - **エディタ(候補、owner 指定 2026-12-30)**: アプリ定義(app.json)/ワークフロー定義の編集支援。形態(スタンドアロン GUI/メニュー統合/外部エディタ連携)と対象範囲は採否時に定義
 - **RPA/UiA の本格化(0.3.0 候補)**: spike(PR #53)の実測が安定しているため、UiA ヘルパーの modules 化+作成ガイド節の追加を判断する材料は `results/uia-rpa-spike.json`。**モジュール化とガイド追加は実装済み(PR #68)** で、本項は以降の判断(本格化の範囲)を扱う

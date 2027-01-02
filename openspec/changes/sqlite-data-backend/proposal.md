@@ -1,6 +1,6 @@
 ﻿# Proposal: SQLite データバックエンド(winsqlite3 / NuGet の 2 パターン)
 
-ロードマップ候補「SQLite データバックエンド(owner 指定 2026-12-30)」の実装。ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を追加し、AccessDb と併用・切り替え可能な接続ファクトリを用意する。
+ロードマップ候補「SQLite データバックエンド(owner 指定 2026-12-30)」の実装。ACE OLEDB(.accdb)以外のデータ層選択肢として SQLite を追加する。本変更が提供するのは SQLite 用モジュール(SqliteDb.psm1)とテスト/CI/ドキュメントまでであり、AccessDb との実行時切り替え(store.backend)は対象外(後続の「エンジンディスパッチ」変更で扱う)。
 
 ## Why
 
@@ -14,7 +14,7 @@
 
 AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 
-- `New-SqliteConnection -DbPath <path> [-Provider winsqlite3|nuget]` — 接続ファクトリ。Provider 省略時は `winsqlite3`。設定ファイルによる選択(`store.backend`)は後続変更(引擎ディスパッチ)で扱う
+- `New-SqliteConnection -DbPath <path> [-Provider winsqlite3|nuget]` — 接続ファクトリ。Provider 省略時は `winsqlite3`。設定ファイルによる選択(`store.backend`)は後続変更(エンジンディスパッチ)で扱う
 - `Invoke-SqliteQuery` / `Invoke-SqliteNonQuery` — DataTable / 影響行数を返す(AccessDb の Invoke-AccessQuery/NonQuery 相当)
 - `Initialize-SqliteStore -DbPath <path> -AppJson <merged>` — DB を新規生成 + 基本 DDL(T_Log/M_Workflow/M_WorkflowStep)+ app.json テーブルの add-only 同期(AccessDb の Initialize-Store 相当。drop/rename しない)
 - `Merge-SqliteRow` — キー引き当ての upsert。方式は **SELECT+UPDATE/INSERT に確定**(AccessDb の Merge-Row と同方式。一意制約への依存なく、キー列に制約が無くても動作する)
@@ -47,8 +47,8 @@ AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 
 - app.json に `store: { "backend": "access" | "sqlite" }`(既定 `access`)を想定する。**読み取り元の確定**: 各 App の `apps/<name>/app.json` のトップレベル `store.backend` を読み、複数 App で値が食い違う場合は起動時にエラー(片方を黙って採用することはない)
 - **DB パスの分離(確定)**: SQLite バックエンドは accdb とは別のパス(`data\data.db`)を使う。既存の `dev.cmd`/Launcher.cs が渡す `data\data.accdb` を SQLite 接続へそのまま使えないため(accdb は SQLite 形式ではない)。切り替え実装時は DbPath を backend 別に解決する。本変更では `New-SqliteConnection` がマジックヘッダ(`SQLite format 3`)を検査し、SQLite 以外のファイルを渡された場合に明確なエラーで拒否する(誤指定の即時検出。winsqlite3/nuget の両プロバイダ共通・同一メッセージ)
-- **日付値の正規化(後続必須要件)**: SQLite の日付は ISO8601 TEXT 保存のため、クエリ結果は文字列で返る。現行 `data.handlers.ps1` の DatePicker は `[datetime]` の場合のみ値を設定するため、引擎ディスパッチ変更ではクエリ結果の日付列を DateTime へ正規化する(でないと編集画面で空表示になり、保存時に null で上書きされ得る)
-- **実装の分割(2027-01-01 判明)**: 引擎層(Sync-Workflows/WorkflowRunner/handlers)が `Invoke-Access*`(OleDb 型付きパラメータ)と `BeginTransaction`/`True` リテラル(OleDb 固有)に耦合しているため、`store.backend=sqlite` の実切替にはディスパッチ層の抽象化が必要。本変更ではモジュール/テスト/CI/ドキュメントまでを提供し、main.ps1 の接続ファクトリ切替は「引擎ディスパッチ」の別 OpenSpec 変更(後続)で扱う
+- **日付値の正規化(後続必須要件)**: SQLite の日付は ISO8601 TEXT 保存のため、クエリ結果は文字列で返る。現行 `data.handlers.ps1` の DatePicker は `[datetime]` の場合のみ値を設定するため、エンジンディスパッチ変更ではクエリ結果の日付列を DateTime へ正規化する(でないと編集画面で空表示になり、保存時に null で上書きされ得る)
+- **実装の分割(2027-01-01 判明)**: エンジン層(Sync-Workflows/WorkflowRunner/handlers)が `Invoke-Access*`(OleDb 型付きパラメータ)と `BeginTransaction`/`True` リテラル(OleDb 固有)に結合しているため、`store.backend=sqlite` の実切替にはディスパッチ層の抽象化が必要。本変更ではモジュール/テスト/CI/ドキュメントまでを提供し、main.ps1 の接続ファクトリ切替は「エンジンディスパッチ」の別 OpenSpec 変更(後続)で扱う
 - 移行方法(accdb → sqlite データ移行)は本変更の範囲外。別課題(データ移行ツール)として切り出す
 
 ### 5. テスト(ガイド 5b 節準拠)
