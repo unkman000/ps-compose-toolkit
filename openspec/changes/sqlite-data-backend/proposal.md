@@ -5,7 +5,7 @@
 ## Why
 
 - ACE OLEDB は Office/M365 依存(16.0/12.0 プロバイダ)で、クリーン環境での導入コストが高い(ロードマップに記録済み)
-- SQLite は単一ファイル DB で外部依存が軽く、winsqlite3.dll(Win10 1803+ / Win11 標準同梱)を使えば **ゼロ依存** で PS 5.1 から P/Invoke できる(本机 System32 に実在確認済み 2027-01-01)
+- SQLite は単一ファイル DB で外部依存が軽く、winsqlite3.dll(Win10 1803+ / Win11 標準同梱)を使えば **ゼロ依存** で PS 5.1 から P/Invoke できる(このマシンの System32 に実在確認済み 2027-01-01)
 - 依存同梱が許される環境向けに NuGet パターン(ADO.NET)も用意し、配布形態ごとに選べるようにする
 
 ## What Changes
