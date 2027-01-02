@@ -1,5 +1,5 @@
 # CI: クリーン Windows 環境でのテスト + 配布検証 (ロードマップ 7a / 別環境検証の第一弾)
-# - headless: チェック7種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
+# - headless: チェック8種(ACE OLEDB 必須) + pack + fresh展開 + apply.ps1 -DryRun
 # - gui-spike: ランナーの GUI セッションで WPF アプリ + UIA モジュール check(check-uia)を実行(必須)
 name: tests
 
@@ -28,15 +28,29 @@ jobs:
           if (-not (Test-Path 'HKLM:\SOFTWARE\Classes\Microsoft.ACE.OLEDB.16.0')) { throw 'ACE OLEDB.16.0 provider not registered' }
           Write-Host 'ACE OLEDB.16.0 registered.'
 
-      - name: Run headless checks (7)
+      - name: Run headless checks (8)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($t in 'access','apps','contracts','fileio','logger','parse','workflow') {
+          foreach ($t in 'access','apps','contracts','fileio','logger','parse','sqlite','workflow') {
             Write-Host "=== check-$t ==="
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-$t.ps1"
             if ($LASTEXITCODE -ne 0) { throw "check-$t failed (exit $LASTEXITCODE)" }
           }
+
+      - name: NuGet restore (System.Data.SQLite.Core) + sqlite nuget check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget install System.Data.SQLite.Core -Version 1.0.119 -OutputDirectory packages -NonInteractive -ExcludeVersion
+          if ($LASTEXITCODE -ne 0) { throw "nuget restore failed (exit $LASTEXITCODE)" }
+          # リストア後に DLL の実在を検査(不在のままチェックが SKIP して成功扱いになるのを防ぐ)
+          $dll = Get-ChildItem -Path packages -Recurse -Filter 'System.Data.SQLite.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dll) { throw 'nuget restore produced no System.Data.SQLite.dll' }
+          $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "tests\check-sqlite-nuget.ps1" 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { throw "check-sqlite-nuget failed (exit $LASTEXITCODE)" }
+          if ($out -notmatch 'ALL PASS') { throw 'check-sqlite-nuget did not report ALL PASS (skipped?)' }
 
       - name: pack (Launcher build + ZIP + MANIFEST)
         shell: cmd

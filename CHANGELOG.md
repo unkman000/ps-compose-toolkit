@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/).
 
 ### Added
 
-- `tests/run-headless.ps1`: UI に依存しないテスト(ヘッドレス check 7 種)を CLI で一括実行するツール。失敗時は非ゼロ終了
+- `framework/scripts/modules/SqliteDb.psm1`: SQLite データバックエンド(AccessDb と同じ add-only 契約)。winsqlite3(System32 同梱・ゼロ依存 P/Invoke・既定)と NuGet(System.Data.SQLite.Core・ADO.NET)の 2 パターン。検証: `tests/check-sqlite.ps1`(headless 必須)+ `tests/check-sqlite-nuget.ps1`(ローカルは管理 DLL 不在時のみスキップ、CI ではリストア失敗/DLL 不在/ALL PASS 不在を失敗扱い)。実行時切替(store.backend)はエンジンディスパッチの別変更として後続
+- `tests/run-headless.ps1`: UI に依存しないテスト(ヘッドレス check 8 種)を CLI で一括実行するツール。失敗時は非ゼロ終了
 - テストフィクスチャの自己修復: `_fixture-etl.ps1` が `data/in/customers.csv` の存在だけでなく内容も検証し、計測ツール等が残した別データを誤使用しないように変更
 - ロードマップ更新: v0.2.0 マイルストーン、RPA 実証、計測結果(非同期化見送り)、新機能候補(エディタ/SQLite)を反映
 - 計測ツール: `tools/measure-etl.ps1`(大量データ ETL の所要時間測定)+ `tools/probe-ui-freeze.ps1`(ジョブ実行中の UI 応答性を SendMessageTimeout で計測)。実測結果と非同期化の採否判断は `results/measurement-2026-12-30.json`
