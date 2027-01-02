@@ -46,7 +46,7 @@ AccessDb.psm1 と同じ契約(add-only)で以下を提供する:
 ### 4. 切り替え方式
 
 - app.json に `store: { "backend": "access" | "sqlite" }`(既定 `access`)を想定する。**読み取り元の確定**: 各 App の `apps/<name>/app.json` のトップレベル `store.backend` を読み、複数 App で値が食い違う場合は起動時にエラー(片方を黙って採用することはない)
-- **DB パスの分離(確定)**: SQLite バックエンドは accdb とは別のパス(`data\data.db`)を使う。既存の `dev.cmd`/Launcher.cs が渡す `data\data.accdb` を SQLite 接続へそのまま使えないため(accdb は SQLite 形式ではない)。切り替え実装時は DbPath を backend 別に解決する。本変更では `New-SqliteConnection` がマジックヘッダ(`SQLite format 3`)を検査し、SQLite 以外のファイルを渡された場合に明確なエラーで拒否する(誤指定の即時検出。winsqlite3/nuget の両プロバイダ共通・同一メッセージ)
+- **DB パスの分離(確定)**: SQLite バックエンドは accdb とは別のパス(`data\data.db`)を使う。既存の `dev.cmd`/Launcher.cs が渡す `data\data.accdb` を SQLite 接続へそのまま使えないため(accdb は SQLite 形式ではない)。切り替え実装時は DbPath を backend 別に解決する。本変更では `New-SqliteConnection` が非空の既存ファイルに対してマジックヘッダ(`SQLite format 3`)を検査し、SQLite 以外のファイルを渡された場合に明確なエラーで拒否する(誤指定の即時検出。winsqlite3/nuget の両プロバイダ共通・同一メッセージ)。空(0 バイト)の既存ファイルは検査対象外で、新規 DB として受理する(実装に合わせる)
 - **日付値の正規化(後続必須要件)**: SQLite の日付は ISO8601 TEXT 保存のため、クエリ結果は文字列で返る。現行 `data.handlers.ps1` の DatePicker は `[datetime]` の場合のみ値を設定するため、エンジンディスパッチ変更ではクエリ結果の日付列を DateTime へ正規化する(でないと編集画面で空表示になり、保存時に null で上書きされ得る)
 - **実装の分割(2027-01-01 判明)**: エンジン層(Sync-Workflows/WorkflowRunner/handlers)が `Invoke-Access*`(OleDb 型付きパラメータ)と `BeginTransaction`/`True` リテラル(OleDb 固有)に結合しているため、`store.backend=sqlite` の実切替にはディスパッチ層の抽象化が必要。本変更ではモジュール/テスト/CI/ドキュメントまでを提供し、main.ps1 の接続ファクトリ切替は「エンジンディスパッチ」の別 OpenSpec 変更(後続)で扱う
 - 移行方法(accdb → sqlite データ移行)は本変更の範囲外。別課題(データ移行ツール)として切り出す
