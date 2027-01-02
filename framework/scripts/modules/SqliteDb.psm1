@@ -531,11 +531,16 @@ function Count-SqlitePlaceholders([string]$Sql) {
     return $count
 }
 
-# 複数文 SQL を拒否する(nuget 経路用: System.Data.SQLite は後続文を黙って実行する。
-# winsqlite3 経路は C# 側の HasTrailingSql で同等の拒否を行う)。引用符/コメント内の ; は対象外
+# 複数文 SQL を拒否する(nuget 経路用: System.Data.SQLite は後続文を黙って実行する(2027-01-02 実測確認)。
+# winsqlite3 経路は C# 側の HasTrailingSql で同等の拒否を行う)。引用符/コメント内の ; は対象外。
+# CREATE TRIGGER 内の BEGIN...END / CASE...END はトリガー本体の一部として扱う(内の ; は文区切りでない)。
+# winsqlite3 は prepare ベースの検査が本質的に処理する。System.Data.SQLite も CREATE TRIGGER は
+# ネイティブに受理する(実測 2027-01-02)ため、このスキャナだけの認識不足だった
 function Assert-SqliteSingleStatement([string]$Sql) {
     $chars = $Sql.ToCharArray()
     $quote = [char]0
+    $inCreateTrigger = $false
+    $blockDepth = 0   # トリガー内で未閉の BEGIN/CASE 数(END が内側から閉じる)
     $i = 0
     while ($i -lt $chars.Length) {
         $c = $chars[$i]
@@ -559,7 +564,35 @@ function Assert-SqliteSingleStatement([string]$Sql) {
             $i += 2
             continue
         }
+        if ($c -match '[A-Za-z]') {
+            # 引用符/コメント外の単語スキャン(キーワード認識)。丸ごと一致なので部分文字列(REPLACE 等)は誤検出しない
+            $word = ''
+            $j = $i
+            while ($j -lt $chars.Length -and ($chars[$j] -match '[A-Za-z0-9_]')) { $word += $chars[$j]; $j++ }
+            $uw = $word.ToUpperInvariant()
+            if ($uw -eq 'CREATE') {
+                # CREATE [TEMP|TEMPORARY] [IF NOT EXISTS] TRIGGER の TRIGGER を先読みして本体モードに入る
+                $k = $j
+                while ($k -lt $chars.Length) {
+                    while ($k -lt $chars.Length -and $chars[$k] -match '\s') { $k++ }
+                    if ($k -ge $chars.Length -or $chars[$k] -notmatch '[A-Za-z]') { break }
+                    $w2 = ''
+                    while ($k -lt $chars.Length -and ($chars[$k] -match '[A-Za-z0-9_]')) { $w2 += $chars[$k]; $k++ }
+                    $u2 = $w2.ToUpperInvariant()
+                    if ($u2 -eq 'TRIGGER') { $inCreateTrigger = $true; break }
+                    if ($u2 -eq 'TEMP' -or $u2 -eq 'TEMPORARY' -or $u2 -eq 'IF' -or $u2 -eq 'NOT' -or $u2 -eq 'EXISTS') { continue }
+                    break
+                }
+            } elseif ($inCreateTrigger) {
+                # トリガー本体: BEGIN/CASE で深度+1、END で-1(CASE...END も END で閉じるため同一カウンター)
+                if ($uw -eq 'BEGIN' -or $uw -eq 'CASE') { $blockDepth++ }
+                elseif ($uw -eq 'END' -and $blockDepth -gt 0) { $blockDepth-- }
+            }
+            $i = $j
+            continue
+        }
         if ($c -eq ';') {
+            if ($blockDepth -gt 0) { $i++; continue }   # トリガー本体内の ; は文区切りでない
             # セミコロン後に引用符/コメント外の内容があるか(あれば後続文として拒否)
             $j = $i + 1
             while ($j -lt $chars.Length) {
@@ -751,7 +784,7 @@ function Initialize-SqliteStore {
         }
         # $defs: List(挿入順)+ Ordinal Dictionary(キー=Get-SqliteIdentKey)。
         # PS の @{} / [ordered]@{} はキーの Unicode 大文字小文字を同一視するため Å/å が打ち消し合う。
-        # 同一キー(ASCII 大小区別なし)は後勝ち(ベース定義を AppJson が上書きする语义を維持)
+        # 同一キー(ASCII 大小区別なし)は後勝ち(ベース定義を AppJson が上書きする意味を維持)
         $defsList = New-Object 'System.Collections.Generic.List[object]'
         $defsIndex = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
         foreach ($k in $baseTables.Keys) {
@@ -860,7 +893,12 @@ function Merge-SqliteRow {
         foreach ($n in $updNames) { $valsList.Add($Row[$n]) }
         $valsList.Add($id)
         $vals = $valsList.ToArray()
-        [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
+        $updAffected = Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals
+        # 影響行数 0 = 書き込みがスキップされた(BEFORE UPDATE トリガーの RAISE(IGNORE) 等)。
+        # 成功として Id を返さない(CodeRabbit review 2027-01-02 指摘)
+        if ($updAffected -eq 0) {
+            throw "Merge-SqliteRow: UPDATE affected 0 rows for '$Table' Id=$id (write skipped, e.g. trigger RAISE(IGNORE)); not returning Id as success"
+        }
         return $id
     }
     $colList = ($names | ForEach-Object { Get-SqliteIdent $_ }) -join ', '
@@ -868,7 +906,12 @@ function Merge-SqliteRow {
     # byte[] 列値が展開されないよう List[object] で組み立てる
     $insList = New-Object 'System.Collections.Generic.List[object]'
     foreach ($n in $names) { $insList.Add($Row[$n]) }
-    [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters $insList.ToArray())
+    $insAffected = Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters $insList.ToArray()
+    # 影響行数 0 = 行が作成されていない(BEFORE INSERT トリガーの RAISE(IGNORE) 等)。
+    # この場合 last_insert_rowid() は別の INSERT の残値を返すため成功として返さない(CodeRabbit review 2027-01-02 指摘)
+    if ($insAffected -eq 0) {
+        throw "Merge-SqliteRow: INSERT affected 0 rows for '$Table' (row not created, e.g. trigger RAISE(IGNORE)); last_insert_rowid() would be stale"
+    }
     if ($Connection.Provider -eq 'nuget') {
         # SQLiteConnection 自体に ExecuteScalar は無いためコマンド経由
         $cmd = $Connection.Connection.CreateCommand()

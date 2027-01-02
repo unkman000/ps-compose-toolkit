@@ -62,7 +62,7 @@ try {
     [void][WinSqlite]::close_v2($cn.Db)
 
     # --- 5. failure: 正常ヘッダ(100 バイト)を保持したままスキーマページを破損し、実読取エラーを検証 ---
-    # (8 バイトのゴミではヘッダ検査で拒否されクエリに到達しないため、破損读取の検証にならない)
+    # (8 バイトのゴミではヘッダ検査で拒否されクエリに到達しないため、破損読取の検証にならない)
     $bad = Join-Path $tmp 'bad.db'
     Initialize-SqliteStore -DbPath $bad | Out-Null
     $fs = [System.IO.File]::Open($bad, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Write)
@@ -241,6 +241,18 @@ try {
     # 影響行数: 0 行更新は 0 を返す
     $affected = Invoke-SqliteNonQuery -Connection $cn2 -Sql 'UPDATE items SET "Qty" = ? WHERE "Display Name" = ?' -Parameters @(99, 'nonexistent')
     if ([int]$affected -ne 0) { throw "affected rows for 0-match update: $affected" }
+    # upsert 影響行数チェック: トリガーが書き込みをスキップした場合(RAISE(IGNORE))は成功として Id を返さない
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE guarded (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT, Note TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TRIGGER trg_block_ins BEFORE INSERT ON guarded BEGIN SELECT RAISE(IGNORE); END')
+    $threw = $false
+    try { Merge-SqliteRow -Connection $cn2 -Table 'guarded' -KeyField 'Name' -Row @{ Name = 'x'; Note = 'y' } } catch { $threw = $true }
+    if (!$threw) { throw 'INSERT affected 0 rows (trigger RAISE(IGNORE)) was not rejected (winsqlite3)' }
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TABLE guarded2 (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT, Note TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'CREATE TRIGGER trg_block_upd BEFORE UPDATE ON guarded2 BEGIN SELECT RAISE(IGNORE); END')
+    [void](Invoke-SqliteNonQuery -Connection $cn2 -Sql 'INSERT INTO guarded2 (Name, Note) VALUES (?, ?)' -Parameters @('z', 'v1'))
+    $threw = $false
+    try { Merge-SqliteRow -Connection $cn2 -Table 'guarded2' -KeyField 'Name' -Row @{ Name = 'z'; Note = 'v2' } } catch { $threw = $true }
+    if (!$threw) { throw 'UPDATE affected 0 rows (trigger RAISE(IGNORE)) was not rejected (winsqlite3)' }
     [void][WinSqlite]::close_v2($cn2.Db)
 
     # --- 8. failure: SQLite 以外のファイル(accdb 等)は明確に拒否 ---

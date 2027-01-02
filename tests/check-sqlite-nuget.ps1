@@ -42,6 +42,29 @@ try {
     # UPDATE が実際に走ったことを別値の再取得で検証(0 行更新でも Id 一致するだけだと検出できないため)
     $osaka = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT "Note" FROM prefs WHERE "Name" = ?' -Parameters @('大阪')
     if ([string]$osaka.Rows[0]['Note'] -ne 'v2') { throw "nuget upsert did not update: Note=$($osaka.Rows[0]['Note'])" }
+    # --- upsert 影響行数チェック: トリガーが書き込みをスキップした場合(RAISE(IGNORE))は成功として Id を返さない ---
+    # (Assert-SqliteSingleStatement は CREATE TRIGGER 本体の BEGIN...END/CASE...END を認識する。2027-01-02 修正)
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE guarded (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT, Note TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_block_ins BEFORE INSERT ON guarded BEGIN SELECT RAISE(IGNORE); END')
+    $threw = $false
+    try { Merge-SqliteRow -Connection $cn -Table 'guarded' -KeyField 'Name' -Row @{ Name = 'x'; Note = 'y' } } catch { $threw = $true }
+    if (!$threw) { throw 'INSERT affected 0 rows (trigger RAISE(IGNORE)) was not rejected (nuget)' }
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TABLE guarded2 (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT, Note TEXT)')
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_block_upd BEFORE UPDATE ON guarded2 BEGIN SELECT RAISE(IGNORE); END')
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO guarded2 (Name, Note) VALUES (?, ?)' -Parameters @('z', 'v1'))
+    $threw = $false
+    try { Merge-SqliteRow -Connection $cn -Table 'guarded2' -KeyField 'Name' -Row @{ Name = 'z'; Note = 'v2' } } catch { $threw = $true }
+    if (!$threw) { throw 'UPDATE affected 0 rows (trigger RAISE(IGNORE)) was not rejected (nuget)' }
+    # トリガー本体内の CASE...END も本体の一部(複数文と誤判定しない)
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_case_ok BEFORE UPDATE ON guarded2 BEGIN SELECT CASE WHEN 1 THEN 2 ELSE 3 END; END')
+    # トリガー定義の後に重ね投げクエリは引き続き拒否(本体認識でガードが弱まっていないことの回帰防止)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_stack BEFORE INSERT ON guarded BEGIN SELECT RAISE(IGNORE); END; SELECT 1') } catch { $threw = $true }
+    if (!$threw) { throw 'stacked query after CREATE TRIGGER was not rejected (nuget)' }
+    # トリガーなしの BEGIN TRANSACTION 重ね投げも引き続き拒否(BEGIN 単語は CREATE TRIGGER 外では深度に入らない)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'BEGIN TRANSACTION; SELECT 1') } catch { $threw = $true }
+    if (!$threw) { throw 'BEGIN TRANSACTION stacking was not rejected (nuget)' }
     # パラメータ数不足は拒否(winsqlite3 経路と同じ契約: 未束縛 ? が NULL 化して黙らない)
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name","Note") VALUES (?,?)' -Parameters @('only')) } catch { $threw = $true }
