@@ -860,7 +860,8 @@ function Merge-SqliteRow {
         foreach ($n in $updNames) { $valsList.Add($Row[$n]) }
         $valsList.Add($id)
         $vals = $valsList.ToArray()
-        [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals)
+        $affected = Invoke-SqliteNonQuery -Connection $Connection -Sql ('UPDATE ' + (Get-SqliteIdent $Table) + ' SET ' + $set + ' WHERE "Id" = ?') -Parameters $vals
+        if ($affected -eq 0) { throw "Merge-SqliteRow UPDATE affected no rows in table '$Table'" }
         return $id
     }
     $colList = ($names | ForEach-Object { Get-SqliteIdent $_ }) -join ', '
@@ -868,7 +869,8 @@ function Merge-SqliteRow {
     # byte[] 列値が展開されないよう List[object] で組み立てる
     $insList = New-Object 'System.Collections.Generic.List[object]'
     foreach ($n in $names) { $insList.Add($Row[$n]) }
-    [void](Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters $insList.ToArray())
+    $affected = Invoke-SqliteNonQuery -Connection $Connection -Sql ('INSERT INTO ' + (Get-SqliteIdent $Table) + ' (' + $colList + ') VALUES (' + $ph + ')') -Parameters $insList.ToArray()
+    if ($affected -eq 0) { throw "Merge-SqliteRow INSERT affected no rows in table '$Table'" }
     if ($Connection.Provider -eq 'nuget') {
         # SQLiteConnection 自体に ExecuteScalar は無いためコマンド経由
         $cmd = $Connection.Connection.CreateCommand()

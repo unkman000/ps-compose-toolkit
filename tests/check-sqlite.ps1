@@ -47,6 +47,26 @@ try {
     if ($cust.Rows[0]['PrefId'] -ne [DBNull]::Value) { throw 'null lookup not stored as NULL' }
     if ([string]$cust.Rows[0]['Since'] -notmatch '^2026-01-02') { throw "date roundtrip failed: $($cust.Rows[0]['Since'])" }
 
+    # --- 2a. Ignored writes must throw instead of returning an Id ---
+    foreach ($operation in 'INSERT','UPDATE') {
+        [void](Invoke-SqliteNonQuery -Connection $cn -Sql "CREATE TRIGGER ignore_customer_write BEFORE $operation ON customers BEGIN SELECT RAISE(IGNORE); END")
+        $name = if ($operation -eq 'INSERT') { 'new customer' } else { [string]$cust.Rows[0]['Name'] }
+        $threw = $false
+        try {
+            $unexpectedId = Merge-SqliteRow -Connection $cn -Table 'customers' -KeyField 'Name' -Row @{ Name = $name; Amount = 300 }
+        } catch {
+            if ($_.Exception.Message -ne "Merge-SqliteRow $operation affected no rows in table 'customers'") { throw }
+            $threw = $true
+        } finally {
+            [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'DROP TRIGGER ignore_customer_write')
+        }
+        if (!$threw) { throw "ignored $operation returned Id $unexpectedId" }
+    }
+    $afterIgnore = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT "Id","Amount" FROM customers'
+    if ($afterIgnore.Rows.Count -ne 1 -or [long]$afterIgnore.Rows[0]['Id'] -ne $id1 -or [double]$afterIgnore.Rows[0]['Amount'] -ne 200) {
+        throw 'ignored writes changed customer data'
+    }
+
     # --- 3. lookup rows ---
     $lk = Get-SqliteLookupRows -Connection $cn -Table 'prefs' -DisplayColumn 'Name'
     if ($lk.Rows.Count -ne 1 -or [string]$lk.Rows[0]['Name'] -ne '東京都') { throw 'lookup rows failed' }
