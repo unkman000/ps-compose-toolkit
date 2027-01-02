@@ -65,6 +65,20 @@ try {
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'BEGIN TRANSACTION; SELECT 1') } catch { $threw = $true }
     if (!$threw) { throw 'BEGIN TRANSACTION stacking was not rejected (nuget)' }
+    # N1(GLM レビュー): 冪等(同値)マージは同じ Id を返し throw しない(matched UPDATE は SQLite で変更として count され、影響行数チェックが誤検出しないこと)
+    $idSame = Merge-SqliteRow -Connection $cn -Table 'prefs' -KeyField 'Name' -Row @{ Name = '大阪'; Note = 'v2' }
+    if ($idSame -ne $id2) { throw "idempotent merge id differs: $idSame / $id2" }
+    # N2(GLM レビュー)回帰: トリガー本体内の引用符/コメント内 BEGIN/END は深度を増やさない(深度水増し攻撃形)
+    # 本体内の引用符 'BEGIN' + 後の重ね投げ → 引き続き拒否(引用符内は深度に入らない)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql "CREATE TRIGGER trg_q1 BEFORE INSERT ON guarded BEGIN SELECT 'BEGIN'; END; SELECT 1") } catch { $threw = $true }
+    if (!$threw) { throw 'quoted BEGIN inside trigger body did not prevent stacked-query rejection (nuget)' }
+    # コメント内 BEGIN + 後の重ね投げ → 引き続き拒否(コメント内は深度に入らない)
+    $threw = $false
+    try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_q2 BEFORE INSERT ON guarded BEGIN SELECT RAISE(IGNORE); END /* BEGIN */; SELECT 1') } catch { $threw = $true }
+    if (!$threw) { throw 'comment BEGIN did not prevent stacked-query rejection (nuget)' }
+    # 引用符付き文字列にセミコロンを含む有効なトリガー本体は受理(引用符内の ; は文終了でない)
+    [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'CREATE TRIGGER trg_q3 BEFORE UPDATE ON guarded2 BEGIN SELECT ''a;b''; END')
     # パラメータ数不足は拒否(winsqlite3 経路と同じ契約: 未束縛 ? が NULL 化して黙らない)
     $threw = $false
     try { [void](Invoke-SqliteNonQuery -Connection $cn -Sql 'INSERT INTO prefs ("Name","Note") VALUES (?,?)' -Parameters @('only')) } catch { $threw = $true }

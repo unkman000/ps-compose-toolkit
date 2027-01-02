@@ -39,6 +39,9 @@ try {
     $id1 = Merge-SqliteRow -Connection $cn -Table 'customers' -KeyField 'Name' -Row @{ Name = '山田'; Amount = 100; Since = (Get-Date '2026-01-01'); Active = $true; PrefId = $prefId }
     $id2 = Merge-SqliteRow -Connection $cn -Table 'customers' -KeyField 'Name' -Row @{ Name = '山田'; Amount = 200; Since = (Get-Date '2026-01-02'); Active = $false; PrefId = $null }
     if ($id1 -ne $id2) { throw "upsert ids differ: $id1 / $id2" }
+    # N1(GLM レビュー): 冪等(同値)マージは同じ Id を返し throw しない(影響行数チェックが誤検出しないこと)
+    $idSame = Merge-SqliteRow -Connection $cn -Table 'customers' -KeyField 'Name' -Row @{ Name = '山田'; Amount = 200; Since = (Get-Date '2026-01-02'); Active = $false; PrefId = $null }
+    if ($idSame -ne $id2) { throw "idempotent merge id differs: $idSame / $id2" }
     $cust = Invoke-SqliteQuery -Connection $cn -Sql 'SELECT * FROM customers'
     if ($cust.Rows.Count -ne 1) { throw "customers rows: $($cust.Rows.Count)" }
     if ([string]$cust.Rows[0]['Name'] -ne '山田') { throw 'japanese name roundtrip failed' }
